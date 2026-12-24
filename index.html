@@ -328,8 +328,8 @@
     </div>
 
     <div class="setting-row">
-      <label for="sensitivity">検出感度：<span id="sensVal">30</span></label>
-      <input type="range" id="sensitivity" min="15" max="60" value="30" oninput="document.getElementById('sensVal').textContent = this.value">
+      <label for="sensitivity">検出感度：<span id="sensVal">35</span></label>
+      <input type="range" id="sensitivity" min="15" max="70" value="35" oninput="document.getElementById('sensVal').textContent = this.value">
     </div>
 
     <p class="status-text" id="statusText">動画を選んで「自動解析スタート」を押してね</p>
@@ -467,21 +467,37 @@
           const now = video.currentTime;
           const prev = trackPoints[trackPoints.length - 1];
 
-          if (prev && (now - prev.t > 0.4)) {
+          // 時間が空いた、または急に反対側へ飛んだ場合は別ショットとして区切る
+          if (prev && (now - prev.t > 0.35 || Math.hypot(ball.x - prev.x, ball.y - prev.y) > 0.25)) {
             finalizeShot();
             trackPoints = [];
             lastBallPos = null;
           }
 
-          // 直前と同じ場所（止まっている木や頭）の連続検出を弾く
-          if (!prev || Math.hypot(ball.x - prev.x, ball.y - prev.y) > 0.015) {
-            trackPoints.push({ x: ball.x, y: ball.y, t: now });
-            lastBallPos = { x: ball.x, y: ball.y };
-            drawTrajectory();
+          // 同じ場所の揺れ（服や手足）を弾く
+          if (!prev || Math.hypot(ball.x - prev.x, ball.y - prev.y) > 0.02) {
+            // 直前の2点から大きく逆方向へ折り返す（ジグザグ往復する人の動き）場合は追加しない
+            let isZigZag = false;
+            if (trackPoints.length >= 2) {
+              const p0 = trackPoints[trackPoints.length - 2];
+              const p1 = trackPoints[trackPoints.length - 1];
+              const vx1 = p1.x - p0.x;
+              const vy1 = p1.y - p0.y;
+              const vx2 = ball.x - p1.x;
+              const vy2 = ball.y - p1.y;
+              const dot = vx1 * vx2 + vy1 * vy2;
+              if (dot < -0.0005) isZigZag = true;
+            }
 
-            if (trackPoints.length >= 3 && now - lastReportTime > 0.2) {
-              updateLiveMetrics();
-              lastReportTime = now;
+            if (!isZigZag) {
+              trackPoints.push({ x: ball.x, y: ball.y, t: now });
+              lastBallPos = { x: ball.x, y: ball.y };
+              drawTrajectory();
+
+              if (trackPoints.length >= 3 && now - lastReportTime > 0.2) {
+                updateLiveMetrics();
+                lastReportTime = now;
+              }
             }
           }
         }
@@ -491,7 +507,7 @@
       rafId = requestAnimationFrame(loopAnalyze);
     }
 
-    // 肌色・紅葉を弾き、蛍光イエローの小さく速い動きだけを狙う
+    // 人の服・手足・背景を厳しく除外し、蛍光イエローの小さな動体のみを抽出
     function detectBallPoint(prev, curr, threshold) {
       let bestScore = 0;
       let bestX = 0;
@@ -505,35 +521,34 @@
           const b = curr[i + 2];
 
           const diff = Math.abs(r - prev[i]) + Math.abs(g - prev[i + 1]) + Math.abs(b - prev[i + 2]);
-          if (diff < threshold * 2.2) continue;
+          if (diff < threshold * 2.3) continue;
 
-          // 明るさが足りない影や暗い服は除外
           const brightness = (r + g + b) / 3;
-          if (brightness < 120) continue;
+          if (brightness < 130) continue;
 
-          // テニスボール特有の蛍光黄緑判定（GがRに近いか少し高く、Bが低い）
-          const isTennisYellow = (g > 125 && r > 110 && (g - b) > 35 && (r - g) < 35);
+          // テニスボール特有の蛍光黄緑判定（白っぽい服や肌色をより厳しく除外）
+          const isTennisYellow = (g > 135 && r > 120 && (g - b) > 48 && (r - b) > 35 && Math.abs(r - g) < 35);
           if (!isTennisYellow) continue;
 
-          // 周囲の広い範囲も大きく動いていれば「人（頭・体）」とみなして除外
+          // 周囲の広い範囲も動いていれば人（体・頭）とみなして除外
           let localMotion = 0;
-          const offsets = [-8, 8];
+          const offsets = [-10, -5, 5, 10];
           for (const oy of offsets) {
             for (const ox of offsets) {
               const ni = ((y + oy) * WORK_W + (x + ox)) * 4;
               const nd = Math.abs(curr[ni] - prev[ni]) + Math.abs(curr[ni + 1] - prev[ni + 1]) + Math.abs(curr[ni + 2] - prev[ni + 2]);
-              if (nd > threshold * 1.8) localMotion++;
+              if (nd > threshold * 1.6) localMotion++;
             }
           }
-          if (localMotion >= 3) continue;
+          if (localMotion >= 4) continue;
 
-          const colorScore = (g - b) * 2 + (r - b);
+          const colorScore = (g - b) * 2.2 + (r - b);
           let score = diff + colorScore;
 
           if (lastBallPos) {
             const dist = Math.hypot((x / WORK_W) - lastBallPos.x, (y / WORK_H) - lastBallPos.y);
             if (dist < 0.14) score *= 1.6;
-            else if (dist > 0.35) score *= 0.35;
+            else if (dist > 0.28) score *= 0.25;
           }
 
           if (score > bestScore) {
@@ -544,7 +559,7 @@
         }
       }
 
-      if (bestScore < threshold * 4.5) return null;
+      if (bestScore < threshold * 5.0) return null;
 
       return {
         x: bestX / WORK_W,
@@ -556,12 +571,15 @@
       oCtx.clearRect(0, 0, overlay.width, overlay.height);
       if (trackPoints.length < 2) return;
 
+      // 線を細くシャープに描画
+      const lineW = Math.max(1.2, overlay.width / 420);
+
       for (let i = 1; i < trackPoints.length; i++) {
         const p0 = trackPoints[i - 1];
         const p1 = trackPoints[i];
         const isFar = (p0.y + p1.y) / 2 < 0.5;
         oCtx.strokeStyle = isFar ? '#ef4444' : '#22c55e';
-        oCtx.lineWidth = Math.max(3, overlay.width / 160);
+        oCtx.lineWidth = lineW;
         oCtx.lineCap = 'round';
 
         oCtx.beginPath();
@@ -569,10 +587,11 @@
         oCtx.lineTo(p1.x * overlay.width, p1.y * overlay.height);
         oCtx.stroke();
 
+        // 先端の点も小さく
         if (i === trackPoints.length - 1) {
           oCtx.fillStyle = '#facc15';
           oCtx.beginPath();
-          oCtx.arc(p1.x * overlay.width, p1.y * overlay.height, Math.max(4, overlay.width / 130), 0, Math.PI * 2);
+          oCtx.arc(p1.x * overlay.width, p1.y * overlay.height, Math.max(2, overlay.width / 320), 0, Math.PI * 2);
           oCtx.fill();
         }
       }
@@ -588,7 +607,7 @@
       const dx = last.x - first.x;
       const dy = last.y - first.y;
       const normDist = Math.hypot(dx, dy);
-      if (normDist < 0.06) return null;
+      if (normDist < 0.08) return null;
 
       const courtMeters = parseFloat(courtScaleSelect.value);
       const estMeters = Math.min(courtMeters, Math.max(4, normDist * courtMeters * 1.15));
