@@ -328,6 +328,15 @@
     </div>
 
     <div class="setting-row">
+      <label for="playbackRate">解析速度：</label>
+      <select id="playbackRate" onchange="updatePlaybackRate()">
+        <option value="0.5" selected>0.5倍速（高精度・推奨）</option>
+        <option value="1.0">1.0倍速（標準）</option>
+        <option value="0.25">0.25倍速（超スロー）</option>
+      </select>
+    </div>
+
+    <div class="setting-row">
       <label for="sensitivity">検出感度：<span id="sensVal">32</span></label>
       <input type="range" id="sensitivity" min="15" max="70" value="32" oninput="document.getElementById('sensVal').textContent = this.value">
     </div>
@@ -366,6 +375,7 @@
     const overlaySpeed = document.getElementById('overlaySpeed');
     const overlayType = document.getElementById('overlayType');
     const courtScaleSelect = document.getElementById('courtScale');
+    const playbackRateSelect = document.getElementById('playbackRate');
     const sensitivityInput = document.getElementById('sensitivity');
     const historyList = document.getElementById('historyList');
 
@@ -384,6 +394,10 @@
     const WORK_H = 270;
     workCanvas.width = WORK_W;
     workCanvas.height = WORK_H;
+
+    function updatePlaybackRate() {
+      video.playbackRate = parseFloat(playbackRateSelect.value);
+    }
 
     videoInput.addEventListener('change', (e) => {
       const file = e.target.files[0];
@@ -410,6 +424,7 @@
     video.addEventListener('loadedmetadata', () => {
       overlay.width = video.videoWidth || 640;
       overlay.height = video.videoHeight || 360;
+      updatePlaybackRate();
       statusText.textContent = '準備OK！「自動解析スタート」を押してね';
     });
 
@@ -428,6 +443,7 @@
     function togglePlay() {
       if (!video.src) return;
       if (video.paused) {
+        video.playbackRate = 1.0;
         video.play().catch(() => {});
       } else {
         video.pause();
@@ -456,7 +472,8 @@
       lastBounceTime = -1;
       analyzeBtn.textContent = '■ 解析ストップ';
       analyzeBtn.style.backgroundColor = '#ef4444';
-      statusText.textContent = 'バウンド地点と球速を解析中...';
+      updatePlaybackRate();
+      statusText.textContent = `${playbackRateSelect.value}倍速で高精度解析中...`;
       if (video.ended) video.currentTime = 0;
       video.play().then(() => {
         loopAnalyze();
@@ -492,11 +509,10 @@
             lastBallPos = null;
           }
 
-          if (!prev || Math.hypot(ball.x - prev.x, ball.y - prev.y) > 0.015) {
+          if (!prev || Math.hypot(ball.x - prev.x, ball.y - prev.y) > 0.012) {
             trackPoints.push({ x: ball.x, y: ball.y, t: now });
             lastBallPos = { x: ball.x, y: ball.y };
 
-            // バウンド検知：直前まで下向き(dy > 0)だったのに、上向き(dy < 0)へ反転したら緑の跡を追加
             if (trackPoints.length >= 3) {
               const p0 = trackPoints[trackPoints.length - 3];
               const p1 = trackPoints[trackPoints.length - 2];
@@ -509,7 +525,7 @@
               }
             }
 
-            if (trackPoints.length >= 3 && now - lastReportTime > 0.2) {
+            if (trackPoints.length >= 4 && now - lastReportTime > 0.2) {
               updateLiveMetrics();
               lastReportTime = now;
             }
@@ -517,7 +533,6 @@
         }
       }
 
-      // 軌道は描画せず、0.5秒以内のバウンド跡だけを描画
       drawBounceMarks(now);
 
       prevFrame = curr;
@@ -583,7 +598,6 @@
 
     function drawBounceMarks(now) {
       oCtx.clearRect(0, 0, overlay.width, overlay.height);
-      // 0.5秒経過した跡を削除
       bounceMarks = bounceMarks.filter(m => (now - m.t) >= 0 && (now - m.t) <= 0.5);
 
       const radius = Math.max(5, overlay.width / 80);
@@ -603,35 +617,55 @@
       }
     }
 
+    // 区間スピードの中央値を使って外れ値（誤検出）をカット
     function estimateMetrics(points) {
-      if (points.length < 3) return null;
-      const first = points[0];
-      const last = points[points.length - 1];
-      const dt = last.t - first.t;
-      if (dt < 0.1) return null;
-
-      const dx = last.x - first.x;
-      const dy = last.y - first.y;
-      const normDist = Math.hypot(dx, dy);
-      if (normDist < 0.08) return null;
-
+      if (points.length < 4) return null;
       const courtMeters = parseFloat(courtScaleSelect.value);
-      const estMeters = Math.min(courtMeters, Math.max(4, normDist * courtMeters * 1.15));
-      const rawKmh = (estMeters / dt) * 3.6;
-      const step5Kmh = Math.round(rawKmh / 5) * 5;
+      const speeds = [];
+
+      for (let i = 1; i < points.length; i++) {
+        const dt = points[i].t - points[i - 1].t;
+        if (dt < 0.015 || dt > 0.35) continue;
+        const normDist = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+        if (normDist < 0.012 || normDist > 0.25) continue;
+
+        const estMeters = normDist * courtMeters * 1.15;
+        const kmh = (estMeters / dt) * 3.6;
+        if (kmh >= 30 && kmh <= 230) {
+          speeds.push(kmh);
+        }
+      }
+
+      if (speeds.length < 2) return null;
+
+      // 中央値（メディアン）を算出
+      speeds.sort((a, b) => a - b);
+      const mid = Math.floor(speeds.length / 2);
+      const medianKmh = speeds.length % 2 !== 0
+        ? speeds[mid]
+        : (speeds[mid - 1] + speeds[mid]) / 2;
+
+      const step5Kmh = Math.round(medianKmh / 5) * 5;
       const clampedKmh = Math.min(220, Math.max(40, step5Kmh));
 
+      const first = points[0];
+      const last = points[points.length - 1];
+      const totalDt = last.t - first.t;
+      const dy = last.y - first.y;
+
       let maxVerticalDev = 0;
-      for (let i = 1; i < points.length - 1; i++) {
-        const ratio = (points[i].t - first.t) / dt;
-        const expectedY = first.y + dy * ratio;
-        const devY = points[i].y - expectedY;
-        if (Math.abs(devY) > Math.abs(maxVerticalDev)) maxVerticalDev = devY;
+      if (totalDt > 0.05) {
+        for (let i = 1; i < points.length - 1; i++) {
+          const ratio = (points[i].t - first.t) / totalDt;
+          const expectedY = first.y + dy * ratio;
+          const devY = points[i].y - expectedY;
+          if (Math.abs(devY) > Math.abs(maxVerticalDev)) maxVerticalDev = devY;
+        }
       }
 
       const shotType = (maxVerticalDev < -0.012) ? 'スピン' : 'スライス';
 
-      return { speed: clampedKmh, type: shotType, dt: dt.toFixed(2) };
+      return { speed: clampedKmh, type: shotType, dt: totalDt.toFixed(2) };
     }
 
     function updateLiveMetrics() {
