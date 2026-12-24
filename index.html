@@ -467,7 +467,6 @@
           const now = video.currentTime;
           const prev = trackPoints[trackPoints.length - 1];
 
-          // 一瞬見失っても0.65秒以内なら同じショットとして線を繋ぎやすくする
           if (prev && (now - prev.t > 0.65 || Math.hypot(ball.x - prev.x, ball.y - prev.y) > 0.35)) {
             finalizeShot();
             trackPoints = [];
@@ -505,7 +504,6 @@
       rafId = requestAnimationFrame(loopAnalyze);
     }
 
-    // 速くて少し薄くなったボールも拾えるよう、明るさ・黄緑判定を微調整
     function detectBallPoint(prev, curr, threshold) {
       let bestScore = 0;
       let bestX = 0;
@@ -524,150 +522,4 @@
           const brightness = (r + g + b) / 3;
           if (brightness < 115) continue;
 
-          // テニスボール特有の蛍光黄緑判定（少しだけ許容幅を拡大）
-          const isTennisYellow = (g > 120 && r > 105 && (g - b) > 36 && (r - b) > 25 && Math.abs(r - g) < 42);
-          if (!isTennisYellow) continue;
-
-          let localMotion = 0;
-          const offsets = [-10, -5, 5, 10];
-          for (const oy of offsets) {
-            for (const ox of offsets) {
-              const ni = ((y + oy) * WORK_W + (x + ox)) * 4;
-              const nd = Math.abs(curr[ni] - prev[ni]) + Math.abs(curr[ni + 1] - prev[ni + 1]) + Math.abs(curr[ni + 2] - prev[ni + 2]);
-              if (nd > threshold * 1.6) localMotion++;
-            }
-          }
-          if (localMotion >= 5) continue;
-
-          const colorScore = (g - b) * 2.2 + (r - b);
-          let score = diff + colorScore;
-
-          if (lastBallPos) {
-            const dist = Math.hypot((x / WORK_W) - lastBallPos.x, (y / WORK_H) - lastBallPos.y);
-            if (dist < 0.18) score *= 1.7;
-            else if (dist > 0.35) score *= 0.25;
-          }
-
-          if (score > bestScore) {
-            bestScore = score;
-            bestX = x;
-            bestY = y;
-          }
-        }
-      }
-
-      if (bestScore < threshold * 4.2) return null;
-
-      return {
-        x: bestX / WORK_W,
-        y: bestY / WORK_H
-      };
-    }
-
-    function drawTrajectory() {
-      oCtx.clearRect(0, 0, overlay.width, overlay.height);
-      if (trackPoints.length < 2) return;
-
-      const lineW = Math.max(1.2, overlay.width / 420);
-
-      for (let i = 1; i < trackPoints.length; i++) {
-        const p0 = trackPoints[i - 1];
-        const p1 = trackPoints[i];
-        const isFar = (p0.y + p1.y) / 2 < 0.5;
-        oCtx.strokeStyle = isFar ? '#ef4444' : '#22c55e';
-        oCtx.lineWidth = lineW;
-        oCtx.lineCap = 'round';
-
-        oCtx.beginPath();
-        oCtx.moveTo(p0.x * overlay.width, p0.y * overlay.height);
-        oCtx.lineTo(p1.x * overlay.width, p1.y * overlay.height);
-        oCtx.stroke();
-
-        if (i === trackPoints.length - 1) {
-          oCtx.fillStyle = '#facc15';
-          oCtx.beginPath();
-          oCtx.arc(p1.x * overlay.width, p1.y * overlay.height, Math.max(2, overlay.width / 320), 0, Math.PI * 2);
-          oCtx.fill();
-        }
-      }
-    }
-
-    function estimateMetrics(points) {
-      if (points.length < 3) return null;
-      const first = points[0];
-      const last = points[points.length - 1];
-      const dt = last.t - first.t;
-      if (dt < 0.1) return null;
-
-      const dx = last.x - first.x;
-      const dy = last.y - first.y;
-      const normDist = Math.hypot(dx, dy);
-      if (normDist < 0.08) return null;
-
-      const courtMeters = parseFloat(courtScaleSelect.value);
-      const estMeters = Math.min(courtMeters, Math.max(4, normDist * courtMeters * 1.15));
-      const kmh = Math.round((estMeters / dt) * 3.6);
-      const clampedKmh = Math.min(220, Math.max(40, kmh));
-
-      let maxVerticalDev = 0;
-      for (let i = 1; i < points.length - 1; i++) {
-        const ratio = (points[i].t - first.t) / dt;
-        const expectedY = first.y + dy * ratio;
-        const devY = points[i].y - expectedY;
-        if (Math.abs(devY) > Math.abs(maxVerticalDev)) maxVerticalDev = devY;
-      }
-
-      // フラットを廃止し、「スピン」か「スライス」の2択に判定
-      const shotType = (maxVerticalDev < -0.012) ? 'スピン' : 'スライス';
-
-      return { speed: clampedKmh, type: shotType, dt: dt.toFixed(2) };
-    }
-
-    function updateLiveMetrics() {
-      const m = estimateMetrics(trackPoints);
-      if (!m) return;
-      overlaySpeed.textContent = m.speed;
-      overlayType.textContent = m.type;
-      resultOverlay.style.display = 'block';
-    }
-
-    function finalizeShot() {
-      const m = estimateMetrics(trackPoints);
-      if (!m) return;
-      overlaySpeed.textContent = m.speed;
-      overlayType.textContent = m.type;
-      resultOverlay.style.display = 'block';
-
-      history.unshift({
-        speed: m.speed,
-        type: m.type,
-        dt: m.dt,
-        time: video.currentTime.toFixed(1)
-      });
-      renderHistory();
-    }
-
-    function renderHistory() {
-      if (history.length === 0) {
-        historyList.innerHTML = '<li class="empty-msg">自動解析するとここに記録されるよ</li>';
-        return;
-      }
-      historyList.innerHTML = history.map((item, idx) => `
-        <li class="history-item">
-          <span>#${history.length - idx} (${item.time}秒) <span class="badge">${item.type}</span></span>
-          <strong>${item.speed} km/h</strong>
-        </li>
-      `).join('');
-    }
-
-    function clearResults() {
-      history = [];
-      trackPoints = [];
-      lastBallPos = null;
-      oCtx.clearRect(0, 0, overlay.width, overlay.height);
-      resultOverlay.style.display = 'none';
-      renderHistory();
-    }
-  </script>
-</body>
-</html>
+          const isTennisYellow = (g > 120 && r > 105 && (g - b
