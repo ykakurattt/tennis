@@ -71,6 +71,9 @@
       overflow: hidden;
       margin-bottom: 8px;
       aspect-ratio: 16 / 9;
+      max-height: 60vh;
+      margin-left: auto;
+      margin-right: auto;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -82,7 +85,7 @@
       left: 0;
       width: 100%;
       height: 100%;
-      object-fit: contain;
+      object-fit: fill;
     }
 
     canvas#overlay {
@@ -349,7 +352,7 @@
     </label>
   </header>
 
-  <div class="video-wrap">
+  <div class="video-wrap" id="videoWrap">
     <div class="video-placeholder" id="placeholder">
       右上の「動画を選ぶ」から<br>テニス動画を選択してね
     </div>
@@ -406,8 +409,8 @@
     </div>
 
     <div class="setting-row">
-      <label for="colorTol">色の許容幅：<span id="tolVal">65</span></label>
-      <input type="range" id="colorTol" min="25" max="120" value="65" oninput="document.getElementById('tolVal').textContent = this.value">
+      <label for="colorTol">色の許容幅：<span id="tolVal">75</span></label>
+      <input type="range" id="colorTol" min="30" max="130" value="75" oninput="document.getElementById('tolVal').textContent = this.value">
     </div>
 
     <p class="status-text" id="statusText">動画を選んで「再生 / 停止」を押してね</p>
@@ -431,6 +434,7 @@
   <canvas id="workCanvas" style="display:none;"></canvas>
 
   <script>
+    const videoWrap = document.getElementById('videoWrap');
     const videoInput = document.getElementById('videoInput');
     const video = document.getElementById('video');
     const placeholder = document.getElementById('placeholder');
@@ -440,7 +444,6 @@
     const wCtx = workCanvas.getContext('2d', { willReadFrequently: true });
 
     const analyzeBtn = document.getElementById('analyzeBtn');
-    const playBtn = document.getElementById('playBtn');
     const statusText = document.getElementById('statusText');
     const resultOverlay = document.getElementById('resultOverlay');
     const overlaySpeed = document.getElementById('overlaySpeed');
@@ -458,7 +461,11 @@
     let isAnalyzing = false;
     let rafId = null;
     let prevFrame = null;
-    let trackPoints = [];
+    let lastVideoTime = -1;
+
+    // 描画用（0.7秒で自動消去）と速度計算用を分離
+    let trailPoints = [];
+    let shotPoints = [];
     let history = [];
     let lastReportTime = 0;
     let currentObjUrl = null;
@@ -489,7 +496,8 @@
       lockedPos = null;
       velocity = { vx: 0, vy: 0 };
       lostFrames = 0;
-      trackPoints = [];
+      trailPoints = [];
+      shotPoints = [];
       colorChip.style.backgroundColor = 'transparent';
       lockText.textContent = '再生またはシークバーでボールを出してタップ';
       oCtx.clearRect(0, 0, overlay.width, overlay.height);
@@ -508,13 +516,19 @@
       video.load();
       resetLock();
       prevFrame = null;
+      lastVideoTime = -1;
       resultOverlay.style.display = 'none';
       statusText.textContent = '動画を読み込み中...';
     });
 
     video.addEventListener('loadedmetadata', () => {
-      overlay.width = video.videoWidth || 640;
-      overlay.height = video.videoHeight || 360;
+      const vw = video.videoWidth || 640;
+      const vh = video.videoHeight || 360;
+      overlay.width = vw;
+      overlay.height = vh;
+      // タップ座標と動画がズレないように枠の縦横比を動画に合わせる
+      videoWrap.style.aspectRatio = `${vw} / ${vh}`;
+
       seekBar.max = video.duration || 0;
       seekBar.value = 0;
       durLabel.textContent = (video.duration || 0).toFixed(1) + 's';
@@ -545,8 +559,12 @@
       if (isAnalyzing) stopAnalysis();
       video.currentTime = parseFloat(seekBar.value);
       timeLabel.textContent = video.currentTime.toFixed(1) + 's';
+      trailPoints = [];
+      shotPoints = [];
+      oCtx.clearRect(0, 0, overlay.width, overlay.height);
     });
 
+    // 画面タップで周辺の最もボールらしい黄色い点に自動スナップしてロックオン
     overlay.addEventListener('pointerdown', (e) => {
       if (!video.src || video.readyState < 2) return;
       const rect = overlay.getBoundingClientRect();
@@ -558,34 +576,44 @@
       const cx = Math.round(nx * WORK_W);
       const cy = Math.round(ny * WORK_H);
 
-      let bestR = 200, bestG = 210, bestB = 80;
-      let bestScore = -1;
+      let bestR = 200, bestG = 220, bestB = 80;
+      let bestX = cx, bestY = cy;
+      let bestScore = -9999;
 
-      for (let dy = -4; dy <= 4; dy++) {
-        for (let dx = -4; dx <= 4; dx++) {
+      // 指のズレを吸収するため少し広め（±10px）から一番ボールらしい点を探す
+      for (let dy = -10; dy <= 10; dy++) {
+        for (let dx = -10; dx <= 10; dx++) {
           const px = Math.min(WORK_W - 1, Math.max(0, cx + dx));
           const py = Math.min(WORK_H - 1, Math.max(0, cy + dy));
           const idx = (py * WORK_W + px) * 4;
           const r = frame[idx], g = frame[idx + 1], b = frame[idx + 2];
-          const score = (r + g) - b * 0.8;
+          // 黄色〜黄緑の明るさを高評価、中心から離れすぎると少し減点
+          const distPenalty = Math.hypot(dx, dy) * 3;
+          const score = (g * 1.3 + r) - b * 1.4 - distPenalty;
           if (score > bestScore) {
             bestScore = score;
             bestR = r; bestG = g; bestB = b;
+            bestX = px; bestY = py;
           }
         }
       }
 
+      const snappedX = bestX / WORK_W;
+      const snappedY = bestY / WORK_H;
+
       targetColor = { r: bestR, g: bestG, b: bestB };
-      lockedPos = { x: nx, y: ny };
+      lockedPos = { x: snappedX, y: snappedY };
       velocity = { vx: 0, vy: 0 };
       lostFrames = 0;
-      trackPoints = [{ x: nx, y: ny, t: video.currentTime }];
+      const now = video.currentTime;
+      trailPoints = [{ x: snappedX, y: snappedY, t: now }];
+      shotPoints = [{ x: snappedX, y: snappedY, t: now }];
 
       colorChip.style.backgroundColor = `rgb(${bestR}, ${bestG}, ${bestB})`;
       lockText.textContent = 'ロックオン完了！「追跡スタート」を押してね';
       statusText.textContent = 'ボールを記憶したよ！「🎯 追跡スタート」を押してね';
 
-      drawLockMarker(nx, ny);
+      drawLockMarker(snappedX, snappedY);
     });
 
     function drawLockMarker(nx, ny) {
@@ -640,6 +668,7 @@
     function startAnalysis() {
       isAnalyzing = true;
       prevFrame = null;
+      lastVideoTime = -1;
       lostFrames = 0;
       analyzeBtn.textContent = '■ 追跡ストップ';
       analyzeBtn.style.backgroundColor = '#ef4444';
@@ -668,43 +697,53 @@
       if (!isAnalyzing || video.paused || video.ended) return;
 
       const now = video.currentTime;
-      wCtx.drawImage(video, 0, 0, WORK_W, WORK_H);
-      const curr = wCtx.getImageData(0, 0, WORK_W, WORK_H);
 
-      if (prevFrame && targetColor && lockedPos) {
-        const ball = trackLockedBall(prevFrame.data, curr.data);
-        if (ball) {
-          const prev = trackPoints[trackPoints.length - 1];
-          if (prev) {
-            velocity.vx = (ball.x - prev.x) * 0.7 + velocity.vx * 0.3;
-            velocity.vy = (ball.y - prev.y) * 0.7 + velocity.vy * 0.3;
-          }
-          lockedPos = { x: ball.x, y: ball.y };
-          lostFrames = 0;
+      // 【重要修正】動画のコマが実際に進んだときだけフレーム比較を行う（0.5倍速の重複比較バグを防止）
+      if (Math.abs(now - lastVideoTime) >= 0.005) {
+        wCtx.drawImage(video, 0, 0, WORK_W, WORK_H);
+        const curr = wCtx.getImageData(0, 0, WORK_W, WORK_H);
 
-          if (!prev || Math.hypot(ball.x - prev.x, ball.y - prev.y) > 0.008) {
-            trackPoints.push({ x: ball.x, y: ball.y, t: now });
-            drawTrajectory();
+        if (prevFrame && targetColor && lockedPos) {
+          const ball = trackLockedBall(prevFrame.data, curr.data);
+          if (ball) {
+            const prev = shotPoints[shotPoints.length - 1];
+            if (prev) {
+              velocity.vx = (ball.x - prev.x) * 0.65 + velocity.vx * 0.35;
+              velocity.vy = (ball.y - prev.y) * 0.65 + velocity.vy * 0.35;
+            }
+            lockedPos = { x: ball.x, y: ball.y };
+            lostFrames = 0;
 
-            if (trackPoints.length >= 4 && now - lastReportTime > 0.2) {
-              updateLiveMetrics();
-              lastReportTime = now;
+            if (!prev || Math.hypot(ball.x - prev.x, ball.y - prev.y) > 0.006) {
+              const pt = { x: ball.x, y: ball.y, t: now };
+              trailPoints.push(pt);
+              shotPoints.push(pt);
+
+              if (shotPoints.length >= 4 && now - lastReportTime > 0.2) {
+                updateLiveMetrics();
+                lastReportTime = now;
+              }
+            }
+          } else {
+            lostFrames++;
+            if (lostFrames <= 6) {
+              lockedPos.x = Math.min(0.98, Math.max(0.02, lockedPos.x + velocity.vx * 0.5));
+              lockedPos.y = Math.min(0.98, Math.max(0.02, lockedPos.y + velocity.vy * 0.5));
+            }
+            if (lostFrames === 15 && shotPoints.length >= 4) {
+              finalizeShot();
+              shotPoints = [];
             }
           }
-        } else {
-          lostFrames++;
-          if (lostFrames <= 8) {
-            lockedPos.x = Math.min(0.98, Math.max(0.02, lockedPos.x + velocity.vx * 0.6));
-            lockedPos.y = Math.min(0.98, Math.max(0.02, lockedPos.y + velocity.vy * 0.6));
-          }
-          if (lostFrames === 25 && trackPoints.length >= 4) {
-            finalizeShot();
-            statusText.textContent = 'ボールを見失いました。もう一度タップでロックオンしてね';
-          }
         }
+
+        prevFrame = curr;
+        lastVideoTime = now;
       }
 
-      prevFrame = curr;
+      // 毎フレーム描画＆0.7秒経過した古い軌道を自動消去
+      drawTrajectory(now);
+
       rafId = requestAnimationFrame(loopAnalyze);
     }
 
@@ -713,7 +752,8 @@
       const predX = Math.min(0.98, Math.max(0.02, lockedPos.x + velocity.vx));
       const predY = Math.min(0.98, Math.max(0.02, lockedPos.y + velocity.vy));
 
-      const radiusNorm = Math.min(0.22, 0.08 + lostFrames * 0.015);
+      // 探索範囲（見失ったら少し広げて再捕捉しやすくする）
+      const radiusNorm = Math.min(0.28, 0.11 + lostFrames * 0.02);
       const minX = Math.max(4, Math.floor((predX - radiusNorm) * WORK_W));
       const maxX = Math.min(WORK_W - 5, Math.ceil((predX + radiusNorm) * WORK_W));
       const minY = Math.max(4, Math.floor((predY - radiusNorm) * WORK_H));
@@ -726,13 +766,15 @@
           const i = (y * WORK_W + x) * 4;
           const r = curr[i], g = curr[i + 1], b = curr[i + 2];
 
+          // 止まっている背景を除外
           const motion = Math.abs(r - prev[i]) + Math.abs(g - prev[i + 1]) + Math.abs(b - prev[i + 2]);
-          if (motion < 30) continue;
+          if (motion < 20) continue;
 
+          // ロックオンした色との距離
           const colorDist = Math.abs(r - targetColor.r) + Math.abs(g - targetColor.g) + Math.abs(b - targetColor.b);
-          if (colorDist > tol * 2.2) continue;
+          if (colorDist > tol * 2.4) continue;
 
-          const weight = (tol * 2.5 - colorDist) + motion * 0.5;
+          const weight = (tol * 2.6 - colorDist) + motion * 0.6;
           sumX += x * weight;
           sumY += y * weight;
           weightSum += weight;
@@ -740,7 +782,7 @@
         }
       }
 
-      if (count < 1 || count > 85 || weightSum <= 0) return null;
+      if (count < 1 || count > 120 || weightSum <= 0) return null;
 
       return {
         x: (sumX / weightSum) / WORK_W,
@@ -748,17 +790,28 @@
       };
     }
 
-    function drawTrajectory() {
+    function drawTrajectory(now) {
       oCtx.clearRect(0, 0, overlay.width, overlay.height);
-      if (trackPoints.length < 2) return;
+
+      // 0.7秒より古い点を自動削除（これで前の軌道がサッと消える）
+      trailPoints = trailPoints.filter(p => (now - p.t) >= 0 && (now - p.t) <= 0.7);
+      if (trailPoints.length < 2) return;
 
       const lineW = Math.max(1.2, overlay.width / 420);
 
-      for (let i = 1; i < trackPoints.length; i++) {
-        const p0 = trackPoints[i - 1];
-        const p1 = trackPoints[i];
+      for (let i = 1; i < trailPoints.length; i++) {
+        const p0 = trailPoints[i - 1];
+        const p1 = trailPoints[i];
+        // 離れすぎた点どうしは線で繋がらないようにする
+        if (Math.hypot(p1.x - p0.x, p1.y - p0.y) > 0.25) continue;
+
+        const age = now - p1.t;
+        const alpha = Math.max(0.15, 1 - (age / 0.7));
         const isFar = (p0.y + p1.y) / 2 < 0.5;
-        oCtx.strokeStyle = isFar ? '#f97316' : '#22c55e';
+
+        oCtx.strokeStyle = isFar
+          ? `rgba(249, 115, 22, ${alpha})`
+          : `rgba(34, 197, 94, ${alpha})`;
         oCtx.lineWidth = lineW;
         oCtx.lineCap = 'round';
 
@@ -767,8 +820,8 @@
         oCtx.lineTo(p1.x * overlay.width, p1.y * overlay.height);
         oCtx.stroke();
 
-        if (i === trackPoints.length - 1) {
-          oCtx.fillStyle = '#facc15';
+        if (i === trailPoints.length - 1) {
+          oCtx.fillStyle = `rgba(250, 204, 21, ${alpha})`;
           oCtx.beginPath();
           oCtx.arc(p1.x * overlay.width, p1.y * overlay.height, Math.max(2, overlay.width / 320), 0, Math.PI * 2);
           oCtx.fill();
@@ -821,7 +874,7 @@
     }
 
     function updateLiveMetrics() {
-      const m = estimateMetrics(trackPoints);
+      const m = estimateMetrics(shotPoints);
       if (!m) return;
       overlaySpeed.textContent = m.speed;
       overlayType.textContent = m.type;
@@ -829,7 +882,7 @@
     }
 
     function finalizeShot() {
-      const m = estimateMetrics(trackPoints);
+      const m = estimateMetrics(shotPoints);
       if (!m) return;
       overlaySpeed.textContent = m.speed;
       overlayType.textContent = m.type;
