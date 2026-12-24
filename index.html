@@ -335,8 +335,7 @@
     <p class="status-text" id="statusText">動画を選んで「自動解析スタート」を押してね</p>
 
     <div class="legend">
-      <span><i class="dot" style="background:#ef4444;"></i>奥の軌道</span>
-      <span><i class="dot" style="background:#22c55e;"></i>手前の軌道</span>
+      <span><i class="dot" style="background:#22c55e;"></i>バウンド地点（0.5秒表示）</span>
     </div>
   </div>
 
@@ -374,9 +373,11 @@
     let rafId = null;
     let prevFrame = null;
     let trackPoints = [];
+    let bounceMarks = [];
     let history = [];
     let lastReportTime = 0;
     let lastBallPos = null;
+    let lastBounceTime = -1;
     let currentObjUrl = null;
 
     const WORK_W = 480;
@@ -397,8 +398,10 @@
       placeholder.style.display = 'none';
       video.load();
       trackPoints = [];
+      bounceMarks = [];
       prevFrame = null;
       lastBallPos = null;
+      lastBounceTime = -1;
       oCtx.clearRect(0, 0, overlay.width, overlay.height);
       resultOverlay.style.display = 'none';
       statusText.textContent = '動画を読み込み中...';
@@ -448,10 +451,12 @@
       isAnalyzing = true;
       prevFrame = null;
       trackPoints = [];
+      bounceMarks = [];
       lastBallPos = null;
+      lastBounceTime = -1;
       analyzeBtn.textContent = '■ 解析ストップ';
       analyzeBtn.style.backgroundColor = '#ef4444';
-      statusText.textContent = 'ボールの軌道を自動追跡中...';
+      statusText.textContent = 'バウンド地点と球速を解析中...';
       if (video.ended) video.currentTime = 0;
       video.play().then(() => {
         loopAnalyze();
@@ -472,13 +477,13 @@
     function loopAnalyze() {
       if (!isAnalyzing || video.paused || video.ended) return;
 
+      const now = video.currentTime;
       wCtx.drawImage(video, 0, 0, WORK_W, WORK_H);
       const curr = wCtx.getImageData(0, 0, WORK_W, WORK_H);
 
       if (prevFrame) {
         const ball = detectBallPoint(prevFrame.data, curr.data, parseInt(sensitivityInput.value, 10));
         if (ball) {
-          const now = video.currentTime;
           const prev = trackPoints[trackPoints.length - 1];
 
           if (prev && (now - prev.t > 0.65 || Math.hypot(ball.x - prev.x, ball.y - prev.y) > 0.35)) {
@@ -488,31 +493,32 @@
           }
 
           if (!prev || Math.hypot(ball.x - prev.x, ball.y - prev.y) > 0.015) {
-            let isZigZag = false;
-            if (trackPoints.length >= 2) {
-              const p0 = trackPoints[trackPoints.length - 2];
-              const p1 = trackPoints[trackPoints.length - 1];
-              const vx1 = p1.x - p0.x;
+            trackPoints.push({ x: ball.x, y: ball.y, t: now });
+            lastBallPos = { x: ball.x, y: ball.y };
+
+            // バウンド検知：直前まで下向き(dy > 0)だったのに、上向き(dy < 0)へ反転したら緑の跡を追加
+            if (trackPoints.length >= 3) {
+              const p0 = trackPoints[trackPoints.length - 3];
+              const p1 = trackPoints[trackPoints.length - 2];
+              const p2 = trackPoints[trackPoints.length - 1];
               const vy1 = p1.y - p0.y;
-              const vx2 = ball.x - p1.x;
-              const vy2 = ball.y - p1.y;
-              const dot = vx1 * vx2 + vy1 * vy2;
-              if (dot < -0.0008) isZigZag = true;
+              const vy2 = p2.y - p1.y;
+              if (vy1 > 0.012 && vy2 < -0.008 && (now - lastBounceTime > 0.5)) {
+                bounceMarks.push({ x: p1.x, y: p1.y, t: now });
+                lastBounceTime = now;
+              }
             }
 
-            if (!isZigZag) {
-              trackPoints.push({ x: ball.x, y: ball.y, t: now });
-              lastBallPos = { x: ball.x, y: ball.y };
-              drawTrajectory();
-
-              if (trackPoints.length >= 3 && now - lastReportTime > 0.2) {
-                updateLiveMetrics();
-                lastReportTime = now;
-              }
+            if (trackPoints.length >= 3 && now - lastReportTime > 0.2) {
+              updateLiveMetrics();
+              lastReportTime = now;
             }
           }
         }
       }
+
+      // 軌道は描画せず、0.5秒以内のバウンド跡だけを描画
+      drawBounceMarks(now);
 
       prevFrame = curr;
       rafId = requestAnimationFrame(loopAnalyze);
@@ -575,31 +581,25 @@
       };
     }
 
-    function drawTrajectory() {
+    function drawBounceMarks(now) {
       oCtx.clearRect(0, 0, overlay.width, overlay.height);
-      if (trackPoints.length < 2) return;
+      // 0.5秒経過した跡を削除
+      bounceMarks = bounceMarks.filter(m => (now - m.t) >= 0 && (now - m.t) <= 0.5);
 
-      const lineW = Math.max(1.2, overlay.width / 420);
-
-      for (let i = 1; i < trackPoints.length; i++) {
-        const p0 = trackPoints[i - 1];
-        const p1 = trackPoints[i];
-        const isFar = (p0.y + p1.y) / 2 < 0.5;
-        oCtx.strokeStyle = isFar ? '#ef4444' : '#22c55e';
-        oCtx.lineWidth = lineW;
-        oCtx.lineCap = 'round';
+      const radius = Math.max(5, overlay.width / 80);
+      for (const m of bounceMarks) {
+        const age = now - m.t;
+        const alpha = Math.max(0, 1 - (age / 0.5));
+        const px = m.x * overlay.width;
+        const py = m.y * overlay.height;
 
         oCtx.beginPath();
-        oCtx.moveTo(p0.x * overlay.width, p0.y * overlay.height);
-        oCtx.lineTo(p1.x * overlay.width, p1.y * overlay.height);
+        oCtx.arc(px, py, radius, 0, Math.PI * 2);
+        oCtx.fillStyle = `rgba(34, 197, 94, ${alpha * 0.65})`;
+        oCtx.fill();
+        oCtx.lineWidth = 2;
+        oCtx.strokeStyle = `rgba(255, 255, 255, ${alpha * 0.9})`;
         oCtx.stroke();
-
-        if (i === trackPoints.length - 1) {
-          oCtx.fillStyle = '#facc15';
-          oCtx.beginPath();
-          oCtx.arc(p1.x * overlay.width, p1.y * overlay.height, Math.max(2, overlay.width / 320), 0, Math.PI * 2);
-          oCtx.fill();
-        }
       }
     }
 
@@ -674,7 +674,9 @@
     function clearResults() {
       history = [];
       trackPoints = [];
+      bounceMarks = [];
       lastBallPos = null;
+      lastBounceTime = -1;
       oCtx.clearRect(0, 0, overlay.width, overlay.height);
       resultOverlay.style.display = 'none';
       renderHistory();
