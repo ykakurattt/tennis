@@ -98,7 +98,6 @@
       z-index: 1;
     }
 
-    /* 右上表示をさらに4分の1くらいの極小コンパクトサイズに */
     .result-overlay {
       position: absolute;
       top: 4px;
@@ -322,15 +321,15 @@
     <div class="setting-row">
       <label for="courtScale">コート基準：</label>
       <select id="courtScale">
-        <option value="18.28">サーブ（18.28m）</option>
         <option value="23.77">フルコート（23.77m）</option>
+        <option value="18.28">サーブ（18.28m）</option>
         <option value="11.89">ハーフ（11.89m）</option>
       </select>
     </div>
 
     <div class="setting-row">
-      <label for="sensitivity">検出感度：<span id="sensVal">22</span></label>
-      <input type="range" id="sensitivity" min="10" max="50" value="22" oninput="document.getElementById('sensVal').textContent = this.value">
+      <label for="sensitivity">検出感度：<span id="sensVal">30</span></label>
+      <input type="range" id="sensitivity" min="15" max="60" value="30" oninput="document.getElementById('sensVal').textContent = this.value">
     </div>
 
     <p class="status-text" id="statusText">動画を選んで「自動解析スタート」を押してね</p>
@@ -379,7 +378,6 @@
     let lastReportTime = 0;
     let lastBallPos = null;
 
-    // 遠くのボールも拾いやすいように解像度をアップ
     const WORK_W = 480;
     const WORK_H = 270;
     workCanvas.width = WORK_W;
@@ -469,20 +467,22 @@
           const now = video.currentTime;
           const prev = trackPoints[trackPoints.length - 1];
 
-          // 一定時間見失ったら別のショットとして区切る
-          if (prev && (now - prev.t > 0.45)) {
+          if (prev && (now - prev.t > 0.4)) {
             finalizeShot();
             trackPoints = [];
             lastBallPos = null;
           }
 
-          trackPoints.push({ x: ball.x, y: ball.y, t: now });
-          lastBallPos = { x: ball.x, y: ball.y };
-          drawTrajectory();
+          // 直前と同じ場所（止まっている木や頭）の連続検出を弾く
+          if (!prev || Math.hypot(ball.x - prev.x, ball.y - prev.y) > 0.015) {
+            trackPoints.push({ x: ball.x, y: ball.y, t: now });
+            lastBallPos = { x: ball.x, y: ball.y };
+            drawTrajectory();
 
-          if (trackPoints.length >= 3 && now - lastReportTime > 0.2) {
-            updateLiveMetrics();
-            lastReportTime = now;
+            if (trackPoints.length >= 3 && now - lastReportTime > 0.2) {
+              updateLiveMetrics();
+              lastReportTime = now;
+            }
           }
         }
       }
@@ -491,45 +491,49 @@
       rafId = requestAnimationFrame(loopAnalyze);
     }
 
-    // 黄色み＋動きの大きさ＋直前の位置への近さから、最もボールらしい1点を追跡
+    // 肌色・紅葉を弾き、蛍光イエローの小さく速い動きだけを狙う
     function detectBallPoint(prev, curr, threshold) {
       let bestScore = 0;
       let bestX = 0;
       let bestY = 0;
 
-      // 2ピクセルおきにスキャンして軽量＆高精度に検出
-      for (let y = 6; y < WORK_H - 6; y += 2) {
-        for (let x = 6; x < WORK_W - 6; x += 2) {
+      for (let y = 10; y < WORK_H - 10; y += 2) {
+        for (let x = 10; x < WORK_W - 10; x += 2) {
           const i = (y * WORK_W + x) * 4;
           const r = curr[i];
           const g = curr[i + 1];
           const b = curr[i + 2];
 
-          const dr = Math.abs(r - prev[i]);
-          const dg = Math.abs(g - prev[i + 1]);
-          const db = Math.abs(b - prev[i + 2]);
-          const diff = dr + dg + db;
+          const diff = Math.abs(r - prev[i]) + Math.abs(g - prev[i + 1]) + Math.abs(b - prev[i + 2]);
+          if (diff < threshold * 2.2) continue;
 
-          if (diff < threshold * 2.0) continue;
-
-          // テニスボールらしさ（黄緑〜白っぽい高輝度）
+          // 明るさが足りない影や暗い服は除外
           const brightness = (r + g + b) / 3;
-          if (brightness < 95) continue;
+          if (brightness < 120) continue;
 
-          // RとGがBより高い（黄色・蛍光イエロー）と高スコア
-          const yellowScore = Math.max(0, ((r + g) / 2) - b);
-          let score = diff + yellowScore * 2.2;
+          // テニスボール特有の蛍光黄緑判定（GがRに近いか少し高く、Bが低い）
+          const isTennisYellow = (g > 125 && r > 110 && (g - b) > 35 && (r - g) < 35);
+          if (!isTennisYellow) continue;
 
-          // 直前に見つけたボールの近くなら加点（人や背景への誤爆を防ぐ）
-          if (lastBallPos) {
-            const nx = x / WORK_W;
-            const ny = y / WORK_H;
-            const dist = Math.hypot(nx - lastBallPos.x, ny - lastBallPos.y);
-            if (dist < 0.12) {
-              score *= 1.8;
-            } else if (dist > 0.35) {
-              score *= 0.4;
+          // 周囲の広い範囲も大きく動いていれば「人（頭・体）」とみなして除外
+          let localMotion = 0;
+          const offsets = [-8, 8];
+          for (const oy of offsets) {
+            for (const ox of offsets) {
+              const ni = ((y + oy) * WORK_W + (x + ox)) * 4;
+              const nd = Math.abs(curr[ni] - prev[ni]) + Math.abs(curr[ni + 1] - prev[ni + 1]) + Math.abs(curr[ni + 2] - prev[ni + 2]);
+              if (nd > threshold * 1.8) localMotion++;
             }
+          }
+          if (localMotion >= 3) continue;
+
+          const colorScore = (g - b) * 2 + (r - b);
+          let score = diff + colorScore;
+
+          if (lastBallPos) {
+            const dist = Math.hypot((x / WORK_W) - lastBallPos.x, (y / WORK_H) - lastBallPos.y);
+            if (dist < 0.14) score *= 1.6;
+            else if (dist > 0.35) score *= 0.35;
           }
 
           if (score > bestScore) {
@@ -540,7 +544,7 @@
         }
       }
 
-      if (bestScore < threshold * 4.2) return null;
+      if (bestScore < threshold * 4.5) return null;
 
       return {
         x: bestX / WORK_W,
@@ -555,7 +559,6 @@
       for (let i = 1; i < trackPoints.length; i++) {
         const p0 = trackPoints[i - 1];
         const p1 = trackPoints[i];
-        // 上半分（奥）は赤、下半分（手前）は緑
         const isFar = (p0.y + p1.y) / 2 < 0.5;
         oCtx.strokeStyle = isFar ? '#ef4444' : '#22c55e';
         oCtx.lineWidth = Math.max(3, overlay.width / 160);
@@ -566,7 +569,6 @@
         oCtx.lineTo(p1.x * overlay.width, p1.y * overlay.height);
         oCtx.stroke();
 
-        // 最新のボール位置に小さな点
         if (i === trackPoints.length - 1) {
           oCtx.fillStyle = '#facc15';
           oCtx.beginPath();
