@@ -69,7 +69,7 @@
       background-color: #000;
       border-radius: 12px;
       overflow: hidden;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
       aspect-ratio: 16 / 9;
       display: flex;
       align-items: center;
@@ -85,7 +85,6 @@
       object-fit: contain;
     }
 
-    /* タップでボールをロックオンできるように有効化 */
     canvas#overlay {
       pointer-events: auto;
       z-index: 2;
@@ -142,6 +141,20 @@
       font-weight: 800;
       margin-top: 1px;
       color: #facc15;
+    }
+
+    .seek-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+      padding: 0 4px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .seek-wrap input[type="range"] {
+      flex: 1;
     }
 
     .card {
@@ -351,15 +364,21 @@
     </div>
   </div>
 
+  <div class="seek-wrap">
+    <span id="timeLabel">0.0s</span>
+    <input type="range" id="seekBar" min="0" max="100" step="0.05" value="0">
+    <span id="durLabel">0.0s</span>
+  </div>
+
   <div class="card">
     <div class="lock-info" id="lockInfo">
       <span class="color-chip" id="colorChip"></span>
-      <span id="lockText">動画を一時停止して、ボールをタップでロックオン</span>
+      <span id="lockText">再生またはシークバーでボールを出してタップ</span>
     </div>
 
     <div class="controls-main">
-      <button type="button" class="btn-analyze" id="analyzeBtn" onclick="toggleAutoAnalyze()">▶ 追跡スタート</button>
-      <button type="button" class="btn-play" id="playBtn" onclick="togglePlay()">再生 / 停止</button>
+      <button type="button" class="btn-play" id="playBtn" onclick="togglePlay()">▶ 再生 / 停止</button>
+      <button type="button" class="btn-analyze" id="analyzeBtn" onclick="toggleAutoAnalyze()">🎯 追跡スタート</button>
     </div>
 
     <div class="controls-sub">
@@ -391,7 +410,7 @@
       <input type="range" id="colorTol" min="25" max="120" value="65" oninput="document.getElementById('tolVal').textContent = this.value">
     </div>
 
-    <p class="status-text" id="statusText">動画を選んでボールをタップしてね</p>
+    <p class="status-text" id="statusText">動画を選んで「再生 / 停止」を押してね</p>
 
     <div class="legend">
       <span><i class="dot" style="background:#f97316;"></i>奥の軌道</span>
@@ -421,6 +440,7 @@
     const wCtx = workCanvas.getContext('2d', { willReadFrequently: true });
 
     const analyzeBtn = document.getElementById('analyzeBtn');
+    const playBtn = document.getElementById('playBtn');
     const statusText = document.getElementById('statusText');
     const resultOverlay = document.getElementById('resultOverlay');
     const overlaySpeed = document.getElementById('overlaySpeed');
@@ -431,6 +451,9 @@
     const historyList = document.getElementById('historyList');
     const colorChip = document.getElementById('colorChip');
     const lockText = document.getElementById('lockText');
+    const seekBar = document.getElementById('seekBar');
+    const timeLabel = document.getElementById('timeLabel');
+    const durLabel = document.getElementById('durLabel');
 
     let isAnalyzing = false;
     let rafId = null;
@@ -440,9 +463,8 @@
     let lastReportTime = 0;
     let currentObjUrl = null;
 
-    // ロックオン用の状態
-    let targetColor = null; // { r, g, b }
-    let lockedPos = null;   // { x, y } (0〜1)
+    let targetColor = null;
+    let lockedPos = null;
     let velocity = { vx: 0, vy: 0 };
     let lostFrames = 0;
 
@@ -458,6 +480,7 @@
     function stepVideo(sec) {
       if (!video.src) return;
       stopAnalysis();
+      video.pause();
       video.currentTime = Math.max(0, Math.min(video.duration || 0, video.currentTime + sec));
     }
 
@@ -468,7 +491,7 @@
       lostFrames = 0;
       trackPoints = [];
       colorChip.style.backgroundColor = 'transparent';
-      lockText.textContent = '動画を一時停止して、ボールをタップでロックオン';
+      lockText.textContent = '再生またはシークバーでボールを出してタップ';
       oCtx.clearRect(0, 0, overlay.width, overlay.height);
     }
 
@@ -478,6 +501,7 @@
       stopAnalysis();
       if (currentObjUrl) URL.revokeObjectURL(currentObjUrl);
       currentObjUrl = URL.createObjectURL(file);
+      video.muted = true;
       video.src = currentObjUrl;
       video.style.display = 'block';
       placeholder.style.display = 'none';
@@ -491,8 +515,21 @@
     video.addEventListener('loadedmetadata', () => {
       overlay.width = video.videoWidth || 640;
       overlay.height = video.videoHeight || 360;
-      updatePlaybackRate();
-      statusText.textContent = '準備OK！ボールが見える所で止めてタップしてね';
+      seekBar.max = video.duration || 0;
+      seekBar.value = 0;
+      durLabel.textContent = (video.duration || 0).toFixed(1) + 's';
+      timeLabel.textContent = '0.0s';
+      video.currentTime = 0.01;
+      statusText.textContent = '準備OK！「再生 / 停止」かスライダーでボールを出してね';
+    });
+
+    video.addEventListener('timeupdate', () => {
+      seekBar.value = video.currentTime;
+      timeLabel.textContent = video.currentTime.toFixed(1) + 's';
+    });
+
+    video.addEventListener('error', () => {
+      statusText.textContent = '動画の形式に対応していないか、読み込みに失敗しました';
     });
 
     video.addEventListener('ended', () => {
@@ -503,14 +540,19 @@
       }
     });
 
-    // 画面タップでボールの色と位置をロックオン
+    seekBar.addEventListener('input', () => {
+      if (!video.src) return;
+      if (isAnalyzing) stopAnalysis();
+      video.currentTime = parseFloat(seekBar.value);
+      timeLabel.textContent = video.currentTime.toFixed(1) + 's';
+    });
+
     overlay.addEventListener('pointerdown', (e) => {
       if (!video.src || video.readyState < 2) return;
       const rect = overlay.getBoundingClientRect();
       const nx = (e.clientX - rect.left) / rect.width;
       const ny = (e.clientY - rect.top) / rect.height;
 
-      // 現在のフレームからタップ周辺の色をサンプリング（最も明るく黄色っぽい点を選ぶ）
       wCtx.drawImage(video, 0, 0, WORK_W, WORK_H);
       const frame = wCtx.getImageData(0, 0, WORK_W, WORK_H).data;
       const cx = Math.round(nx * WORK_W);
@@ -525,7 +567,6 @@
           const py = Math.min(WORK_H - 1, Math.max(0, cy + dy));
           const idx = (py * WORK_W + px) * 4;
           const r = frame[idx], g = frame[idx + 1], b = frame[idx + 2];
-          // 明るさ＋黄色みを優先してボールの中心色を拾う
           const score = (r + g) - b * 0.8;
           if (score > bestScore) {
             bestScore = score;
@@ -542,7 +583,7 @@
 
       colorChip.style.backgroundColor = `rgb(${bestR}, ${bestG}, ${bestB})`;
       lockText.textContent = 'ロックオン完了！「追跡スタート」を押してね';
-      statusText.textContent = 'ボールを記憶したよ！この色と周囲だけを追跡します';
+      statusText.textContent = 'ボールを記憶したよ！「🎯 追跡スタート」を押してね';
 
       drawLockMarker(nx, ny);
     });
@@ -560,12 +601,22 @@
     }
 
     function togglePlay() {
-      if (!video.src) return;
+      if (!video.src) {
+        statusText.textContent = '先に右上の「動画を選ぶ」を押してね';
+        return;
+      }
+      if (isAnalyzing) stopAnalysis();
       if (video.paused) {
+        video.muted = true;
         video.playbackRate = 1.0;
-        video.play().catch(() => {});
+        video.play().then(() => {
+          statusText.textContent = '再生中…ボールが見える所で「再生 / 停止」を押して止めてね';
+        }).catch((err) => {
+          statusText.textContent = '再生できませんでした: ' + (err.message || 'エラー');
+        });
       } else {
         video.pause();
+        statusText.textContent = '一時停止中：画面のボールをタップでロックオンできるよ';
       }
     }
 
@@ -575,7 +626,7 @@
         return;
       }
       if (!targetColor || !lockedPos) {
-        statusText.textContent = '先に画面上のボールをタップしてロックオンしてね！';
+        statusText.textContent = '先に「再生 / 停止」かスライダーでボールを出してタップしてね！';
         return;
       }
       if (isAnalyzing) {
@@ -592,13 +643,15 @@
       lostFrames = 0;
       analyzeBtn.textContent = '■ 追跡ストップ';
       analyzeBtn.style.backgroundColor = '#ef4444';
+      video.muted = true;
       updatePlaybackRate();
       statusText.textContent = `${playbackRateSelect.value}倍速でロックオン追跡中...`;
       if (video.ended) video.currentTime = 0;
       video.play().then(() => {
         loopAnalyze();
-      }).catch(() => {
-        statusText.textContent = '再生できませんでした';
+      }).catch((err) => {
+        stopAnalysis();
+        statusText.textContent = '再生できませんでした: ' + (err.message || 'エラー');
       });
     }
 
@@ -606,7 +659,7 @@
       isAnalyzing = false;
       if (rafId) cancelAnimationFrame(rafId);
       rafId = null;
-      analyzeBtn.textContent = '▶ 追跡スタート';
+      analyzeBtn.textContent = '🎯 追跡スタート';
       analyzeBtn.style.backgroundColor = '#f97316';
       video.pause();
     }
@@ -640,7 +693,6 @@
           }
         } else {
           lostFrames++;
-          // 見失っている間も少しだけ予測位置を進める
           if (lostFrames <= 8) {
             lockedPos.x = Math.min(0.98, Math.max(0.02, lockedPos.x + velocity.vx * 0.6));
             lockedPos.y = Math.min(0.98, Math.max(0.02, lockedPos.y + velocity.vy * 0.6));
@@ -656,13 +708,11 @@
       rafId = requestAnimationFrame(loopAnalyze);
     }
 
-    // 予測位置の周囲（狭い範囲）だけを探し、ロックオンした色＋動きのある点だけを追う
     function trackLockedBall(prev, curr) {
       const tol = parseInt(colorTolInput.value, 10);
       const predX = Math.min(0.98, Math.max(0.02, lockedPos.x + velocity.vx));
       const predY = Math.min(0.98, Math.max(0.02, lockedPos.y + velocity.vy));
 
-      // 見失いフレームが増えるほど探索枠を少し広げる
       const radiusNorm = Math.min(0.22, 0.08 + lostFrames * 0.015);
       const minX = Math.max(4, Math.floor((predX - radiusNorm) * WORK_W));
       const maxX = Math.min(WORK_W - 5, Math.ceil((predX + radiusNorm) * WORK_W));
@@ -676,11 +726,9 @@
           const i = (y * WORK_W + x) * 4;
           const r = curr[i], g = curr[i + 1], b = curr[i + 2];
 
-          // 止まっている背景（白帯や壁）を除外
           const motion = Math.abs(r - prev[i]) + Math.abs(g - prev[i + 1]) + Math.abs(b - prev[i + 2]);
           if (motion < 30) continue;
 
-          // ロックオンした色との距離
           const colorDist = Math.abs(r - targetColor.r) + Math.abs(g - targetColor.g) + Math.abs(b - targetColor.b);
           if (colorDist > tol * 2.2) continue;
 
