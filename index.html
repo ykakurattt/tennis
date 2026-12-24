@@ -98,44 +98,46 @@
       z-index: 1;
     }
 
+    /* 右上表示をさらに4分の1くらいの極小コンパクトサイズに */
     .result-overlay {
       position: absolute;
-      top: 6px;
-      right: 6px;
+      top: 4px;
+      right: 4px;
       background: rgba(15, 23, 42, 0.85);
-      border: 1.5px solid var(--accent);
-      border-radius: 8px;
-      padding: 4px 8px;
+      border: 1px solid var(--accent);
+      border-radius: 5px;
+      padding: 2px 5px;
       text-align: right;
       z-index: 3;
       display: none;
-      min-width: 68px;
+      min-width: 44px;
+      line-height: 1.1;
     }
 
     .speed-row {
       display: flex;
       align-items: baseline;
       justify-content: flex-end;
-      gap: 2px;
+      gap: 1px;
     }
 
     .speed-num {
-      font-size: 1.25rem;
+      font-size: 0.72rem;
       font-weight: 800;
       color: #fff;
       line-height: 1;
     }
 
     .speed-unit {
-      font-size: 0.65rem;
+      font-size: 0.48rem;
       color: var(--accent);
       font-weight: 700;
     }
 
     .shot-type {
-      font-size: 0.75rem;
+      font-size: 0.52rem;
       font-weight: 800;
-      margin-top: 2px;
+      margin-top: 1px;
       color: #facc15;
     }
 
@@ -327,8 +329,8 @@
     </div>
 
     <div class="setting-row">
-      <label for="sensitivity">検出感度：<span id="sensVal">30</span></label>
-      <input type="range" id="sensitivity" min="15" max="60" value="30" oninput="document.getElementById('sensVal').textContent = this.value">
+      <label for="sensitivity">検出感度：<span id="sensVal">22</span></label>
+      <input type="range" id="sensitivity" min="10" max="50" value="22" oninput="document.getElementById('sensVal').textContent = this.value">
     </div>
 
     <p class="status-text" id="statusText">動画を選んで「自動解析スタート」を押してね</p>
@@ -375,9 +377,11 @@
     let trackPoints = [];
     let history = [];
     let lastReportTime = 0;
+    let lastBallPos = null;
 
-    const WORK_W = 320;
-    const WORK_H = 180;
+    // 遠くのボールも拾いやすいように解像度をアップ
+    const WORK_W = 480;
+    const WORK_H = 270;
     workCanvas.width = WORK_W;
     workCanvas.height = WORK_H;
 
@@ -390,6 +394,7 @@
       placeholder.style.display = 'none';
       trackPoints = [];
       prevFrame = null;
+      lastBallPos = null;
       oCtx.clearRect(0, 0, overlay.width, overlay.height);
       resultOverlay.style.display = 'none';
       statusText.textContent = '準備OK！「自動解析スタート」を押してね';
@@ -434,6 +439,7 @@
       isAnalyzing = true;
       prevFrame = null;
       trackPoints = [];
+      lastBallPos = null;
       analyzeBtn.textContent = '■ 解析ストップ';
       analyzeBtn.style.backgroundColor = '#ef4444';
       statusText.textContent = 'ボールの軌道を自動追跡中...';
@@ -458,20 +464,23 @@
       const curr = wCtx.getImageData(0, 0, WORK_W, WORK_H);
 
       if (prevFrame) {
-        const ball = detectBallMotion(prevFrame.data, curr.data, parseInt(sensitivityInput.value, 10));
+        const ball = detectBallPoint(prevFrame.data, curr.data, parseInt(sensitivityInput.value, 10));
         if (ball) {
           const now = video.currentTime;
           const prev = trackPoints[trackPoints.length - 1];
 
+          // 一定時間見失ったら別のショットとして区切る
           if (prev && (now - prev.t > 0.45)) {
             finalizeShot();
             trackPoints = [];
+            lastBallPos = null;
           }
 
           trackPoints.push({ x: ball.x, y: ball.y, t: now });
+          lastBallPos = { x: ball.x, y: ball.y };
           drawTrajectory();
 
-          if (trackPoints.length >= 4 && now - lastReportTime > 0.25) {
+          if (trackPoints.length >= 3 && now - lastReportTime > 0.2) {
             updateLiveMetrics();
             lastReportTime = now;
           }
@@ -482,35 +491,60 @@
       rafId = requestAnimationFrame(loopAnalyze);
     }
 
-    function detectBallMotion(prev, curr, threshold) {
-      let sumX = 0;
-      let sumY = 0;
-      let count = 0;
+    // 黄色み＋動きの大きさ＋直前の位置への近さから、最もボールらしい1点を追跡
+    function detectBallPoint(prev, curr, threshold) {
+      let bestScore = 0;
+      let bestX = 0;
+      let bestY = 0;
 
-      for (let y = 8; y < WORK_H - 8; y += 2) {
-        for (let x = 8; x < WORK_W - 8; x += 2) {
+      // 2ピクセルおきにスキャンして軽量＆高精度に検出
+      for (let y = 6; y < WORK_H - 6; y += 2) {
+        for (let x = 6; x < WORK_W - 6; x += 2) {
           const i = (y * WORK_W + x) * 4;
-          const dr = Math.abs(curr[i] - prev[i]);
-          const dg = Math.abs(curr[i + 1] - prev[i + 1]);
-          const db = Math.abs(curr[i + 2] - prev[i + 2]);
+          const r = curr[i];
+          const g = curr[i + 1];
+          const b = curr[i + 2];
+
+          const dr = Math.abs(r - prev[i]);
+          const dg = Math.abs(g - prev[i + 1]);
+          const db = Math.abs(b - prev[i + 2]);
           const diff = dr + dg + db;
 
-          if (diff > threshold * 2.5) {
-            const brightness = (curr[i] + curr[i + 1] + curr[i + 2]) / 3;
-            if (brightness > 110) {
-              sumX += x;
-              sumY += y;
-              count++;
+          if (diff < threshold * 2.0) continue;
+
+          // テニスボールらしさ（黄緑〜白っぽい高輝度）
+          const brightness = (r + g + b) / 3;
+          if (brightness < 95) continue;
+
+          // RとGがBより高い（黄色・蛍光イエロー）と高スコア
+          const yellowScore = Math.max(0, ((r + g) / 2) - b);
+          let score = diff + yellowScore * 2.2;
+
+          // 直前に見つけたボールの近くなら加点（人や背景への誤爆を防ぐ）
+          if (lastBallPos) {
+            const nx = x / WORK_W;
+            const ny = y / WORK_H;
+            const dist = Math.hypot(nx - lastBallPos.x, ny - lastBallPos.y);
+            if (dist < 0.12) {
+              score *= 1.8;
+            } else if (dist > 0.35) {
+              score *= 0.4;
             }
+          }
+
+          if (score > bestScore) {
+            bestScore = score;
+            bestX = x;
+            bestY = y;
           }
         }
       }
 
-      if (count < 2 || count > 90) return null;
+      if (bestScore < threshold * 4.2) return null;
 
       return {
-        x: (sumX / count) / WORK_W,
-        y: (sumY / count) / WORK_H
+        x: bestX / WORK_W,
+        y: bestY / WORK_H
       };
     }
 
@@ -521,6 +555,7 @@
       for (let i = 1; i < trackPoints.length; i++) {
         const p0 = trackPoints[i - 1];
         const p1 = trackPoints[i];
+        // 上半分（奥）は赤、下半分（手前）は緑
         const isFar = (p0.y + p1.y) / 2 < 0.5;
         oCtx.strokeStyle = isFar ? '#ef4444' : '#22c55e';
         oCtx.lineWidth = Math.max(3, overlay.width / 160);
@@ -530,20 +565,28 @@
         oCtx.moveTo(p0.x * overlay.width, p0.y * overlay.height);
         oCtx.lineTo(p1.x * overlay.width, p1.y * overlay.height);
         oCtx.stroke();
+
+        // 最新のボール位置に小さな点
+        if (i === trackPoints.length - 1) {
+          oCtx.fillStyle = '#facc15';
+          oCtx.beginPath();
+          oCtx.arc(p1.x * overlay.width, p1.y * overlay.height, Math.max(4, overlay.width / 130), 0, Math.PI * 2);
+          oCtx.fill();
+        }
       }
     }
 
     function estimateMetrics(points) {
-      if (points.length < 4) return null;
+      if (points.length < 3) return null;
       const first = points[0];
       const last = points[points.length - 1];
       const dt = last.t - first.t;
-      if (dt < 0.12) return null;
+      if (dt < 0.1) return null;
 
       const dx = last.x - first.x;
       const dy = last.y - first.y;
       const normDist = Math.hypot(dx, dy);
-      if (normDist < 0.08) return null;
+      if (normDist < 0.06) return null;
 
       const courtMeters = parseFloat(courtScaleSelect.value);
       const estMeters = Math.min(courtMeters, Math.max(4, normDist * courtMeters * 1.15));
@@ -563,9 +606,9 @@
       }
 
       let shotType = 'フラット';
-      if (maxVerticalDev < -0.025) {
+      if (maxVerticalDev < -0.022) {
         shotType = 'スピン';
-      } else if (maxHorizontalDev > 0.028 || maxVerticalDev > 0.025) {
+      } else if (maxHorizontalDev > 0.025 || maxVerticalDev > 0.022) {
         shotType = 'スライス';
       }
 
@@ -612,6 +655,7 @@
     function clearResults() {
       history = [];
       trackPoints = [];
+      lastBallPos = null;
       oCtx.clearRect(0, 0, overlay.width, overlay.height);
       resultOverlay.style.display = 'none';
       renderHistory();
