@@ -328,8 +328,8 @@
     </div>
 
     <div class="setting-row">
-      <label for="sensitivity">検出感度：<span id="sensVal">35</span></label>
-      <input type="range" id="sensitivity" min="15" max="70" value="35" oninput="document.getElementById('sensVal').textContent = this.value">
+      <label for="sensitivity">検出感度：<span id="sensVal">32</span></label>
+      <input type="range" id="sensitivity" min="15" max="70" value="32" oninput="document.getElementById('sensVal').textContent = this.value">
     </div>
 
     <p class="status-text" id="statusText">動画を選んで「自動解析スタート」を押してね</p>
@@ -467,16 +467,14 @@
           const now = video.currentTime;
           const prev = trackPoints[trackPoints.length - 1];
 
-          // 時間が空いた、または急に反対側へ飛んだ場合は別ショットとして区切る
-          if (prev && (now - prev.t > 0.35 || Math.hypot(ball.x - prev.x, ball.y - prev.y) > 0.25)) {
+          // 一瞬見失っても0.65秒以内なら同じショットとして線を繋ぎやすくする
+          if (prev && (now - prev.t > 0.65 || Math.hypot(ball.x - prev.x, ball.y - prev.y) > 0.35)) {
             finalizeShot();
             trackPoints = [];
             lastBallPos = null;
           }
 
-          // 同じ場所の揺れ（服や手足）を弾く
-          if (!prev || Math.hypot(ball.x - prev.x, ball.y - prev.y) > 0.02) {
-            // 直前の2点から大きく逆方向へ折り返す（ジグザグ往復する人の動き）場合は追加しない
+          if (!prev || Math.hypot(ball.x - prev.x, ball.y - prev.y) > 0.015) {
             let isZigZag = false;
             if (trackPoints.length >= 2) {
               const p0 = trackPoints[trackPoints.length - 2];
@@ -486,7 +484,7 @@
               const vx2 = ball.x - p1.x;
               const vy2 = ball.y - p1.y;
               const dot = vx1 * vx2 + vy1 * vy2;
-              if (dot < -0.0005) isZigZag = true;
+              if (dot < -0.0008) isZigZag = true;
             }
 
             if (!isZigZag) {
@@ -507,7 +505,7 @@
       rafId = requestAnimationFrame(loopAnalyze);
     }
 
-    // 人の服・手足・背景を厳しく除外し、蛍光イエローの小さな動体のみを抽出
+    // 速くて少し薄くなったボールも拾えるよう、明るさ・黄緑判定を微調整
     function detectBallPoint(prev, curr, threshold) {
       let bestScore = 0;
       let bestX = 0;
@@ -521,16 +519,15 @@
           const b = curr[i + 2];
 
           const diff = Math.abs(r - prev[i]) + Math.abs(g - prev[i + 1]) + Math.abs(b - prev[i + 2]);
-          if (diff < threshold * 2.3) continue;
+          if (diff < threshold * 2.0) continue;
 
           const brightness = (r + g + b) / 3;
-          if (brightness < 130) continue;
+          if (brightness < 115) continue;
 
-          // テニスボール特有の蛍光黄緑判定（白っぽい服や肌色をより厳しく除外）
-          const isTennisYellow = (g > 135 && r > 120 && (g - b) > 48 && (r - b) > 35 && Math.abs(r - g) < 35);
+          // テニスボール特有の蛍光黄緑判定（少しだけ許容幅を拡大）
+          const isTennisYellow = (g > 120 && r > 105 && (g - b) > 36 && (r - b) > 25 && Math.abs(r - g) < 42);
           if (!isTennisYellow) continue;
 
-          // 周囲の広い範囲も動いていれば人（体・頭）とみなして除外
           let localMotion = 0;
           const offsets = [-10, -5, 5, 10];
           for (const oy of offsets) {
@@ -540,15 +537,15 @@
               if (nd > threshold * 1.6) localMotion++;
             }
           }
-          if (localMotion >= 4) continue;
+          if (localMotion >= 5) continue;
 
           const colorScore = (g - b) * 2.2 + (r - b);
           let score = diff + colorScore;
 
           if (lastBallPos) {
             const dist = Math.hypot((x / WORK_W) - lastBallPos.x, (y / WORK_H) - lastBallPos.y);
-            if (dist < 0.14) score *= 1.6;
-            else if (dist > 0.28) score *= 0.25;
+            if (dist < 0.18) score *= 1.7;
+            else if (dist > 0.35) score *= 0.25;
           }
 
           if (score > bestScore) {
@@ -559,7 +556,7 @@
         }
       }
 
-      if (bestScore < threshold * 5.0) return null;
+      if (bestScore < threshold * 4.2) return null;
 
       return {
         x: bestX / WORK_W,
@@ -571,7 +568,6 @@
       oCtx.clearRect(0, 0, overlay.width, overlay.height);
       if (trackPoints.length < 2) return;
 
-      // 線を細くシャープに描画
       const lineW = Math.max(1.2, overlay.width / 420);
 
       for (let i = 1; i < trackPoints.length; i++) {
@@ -587,7 +583,6 @@
         oCtx.lineTo(p1.x * overlay.width, p1.y * overlay.height);
         oCtx.stroke();
 
-        // 先端の点も小さく
         if (i === trackPoints.length - 1) {
           oCtx.fillStyle = '#facc15';
           oCtx.beginPath();
@@ -615,23 +610,15 @@
       const clampedKmh = Math.min(220, Math.max(40, kmh));
 
       let maxVerticalDev = 0;
-      let maxHorizontalDev = 0;
       for (let i = 1; i < points.length - 1; i++) {
         const ratio = (points[i].t - first.t) / dt;
-        const expectedX = first.x + dx * ratio;
         const expectedY = first.y + dy * ratio;
         const devY = points[i].y - expectedY;
-        const devX = Math.abs(points[i].x - expectedX);
         if (Math.abs(devY) > Math.abs(maxVerticalDev)) maxVerticalDev = devY;
-        if (devX > maxHorizontalDev) maxHorizontalDev = devX;
       }
 
-      let shotType = 'フラット';
-      if (maxVerticalDev < -0.022) {
-        shotType = 'スピン';
-      } else if (maxHorizontalDev > 0.025 || maxVerticalDev > 0.022) {
-        shotType = 'スライス';
-      }
+      // フラットを廃止し、「スピン」か「スライス」の2択に判定
+      const shotType = (maxVerticalDev < -0.012) ? 'スピン' : 'スライス';
 
       return { speed: clampedKmh, type: shotType, dt: dt.toFixed(2) };
     }
