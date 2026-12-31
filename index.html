@@ -444,7 +444,7 @@
     <div class="hud-top">
       <div id="statusPill" class="status-pill">
         <span id="statusDot" class="dot"></span>
-        <span id="statusText">AI読込中...</span>
+        <span id="statusText">高精度AI 読込中...</span>
       </div>
       <div class="metrics-box">
         <div class="metric-item">
@@ -506,7 +506,7 @@
       </div>
     </div>
     <div id="logList" class="log-list">
-      <div class="log-empty">動画を再生すると3D骨格から打点前後・捻転差・重心を解析し<br>「◎ 良かった点」「▲ 改善点」を記録します（タップで移動）</div>
+      <div class="log-empty">スイングのインパクト瞬間（最高速ピーク）を自動検出し<br>サーブ／ストローク別に「◎ 良かった点」「▲ 改善点」を記録します</div>
     </div>
   </div>
 
@@ -520,6 +520,13 @@
 
   <!-- Tab: AI骨格 -->
   <div id="panel-pose" class="card panel active">
+    <div class="row">
+      <div class="row-label">AI精度モード</div>
+      <div class="seg" id="modelSeg">
+        <button class="pill active" data-val="full">高精度(Full)</button>
+        <button class="pill" data-val="lite">軽量(Lite)</button>
+      </div>
+    </div>
     <div class="row">
       <div class="row-label">判定対象</div>
       <div class="seg" id="targetSeg">
@@ -568,7 +575,7 @@
       <div id="scoreVal" class="score-num">--</div>
     </div>
     <div id="scoreDetail" style="font-size:12px;color:var(--muted);line-height:1.6;">
-      動画を再生すると、打点前後・捻転差・足元重心から自動で100点満点採点します。
+      動画を再生すると、インパクト瞬間のフォームから自動で100点満点採点します。
     </div>
     <div class="grid-2">
       <button id="jumpBestBtn" class="mini-btn">⚡ ベスト瞬間へ <span class="pro-lock">🔒</span></button>
@@ -655,6 +662,7 @@
 
   // State
   let poseLandmarker = null;
+  let modelQuality = "full";
   let isPro = localStorage.getItem("cp3d_pro") === "1";
   let targetMode = "front";
   let handMode = "right";
@@ -676,7 +684,17 @@
   let lastDepthTxt = "--";
   let monotonicTs = 1;
 
-  // Helper: 2D Angle (degrees)
+  // Smoothing & Peak Detection State
+  let smoothLm = null;
+  let smoothElbow = null;
+  let smoothKnee = null;
+  let smoothShoulder = null;
+  let swingActive = false;
+  let swingPeak = null;
+  let prepBuffer = []; // 直前フレームの構えデータ（膝のタメ・最大捻転差）
+
+  const ema = (prev, next, alpha = 0.45) => prev == null ? next : prev * (1 - alpha) + next * alpha;
+
   function calcAngle(a, b, c) {
     const abx = a.x - b.x, aby = a.y - b.y;
     const cbx = c.x - b.x, cby = c.y - b.y;
@@ -685,6 +703,10 @@
     if (!mag) return 0;
     const cos = Math.max(-1, Math.min(1, dot / mag));
     return Math.round((Math.acos(cos) * 180) / Math.PI);
+  }
+
+  function isVisible(lm, indices, minVis = 0.5) {
+    return indices.every(i => (lm[i]?.visibility ?? 1) >= minVis);
   }
 
   // PRO UI Sync
@@ -718,16 +740,22 @@
     proModal.classList.remove("open");
   };
 
-  // Init MediaPipe Pose Landmarker (GPU -> CPU fallback)
+  // Init MediaPipe Pose Landmarker (Full / Lite)
   async function initAI() {
     statusPill.classList.remove("retryable");
     statusDot.className = "dot";
-    statusText.textContent = "AI読込中...";
+    statusText.textContent = modelQuality === "full" ? "高精度AI 読込中..." : "軽量AI 読込中...";
     try {
+      if (poseLandmarker) {
+        poseLandmarker.close();
+        poseLandmarker = null;
+      }
       const vision = await FilesetResolver.forVisionTasks(
         "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
       );
-      const modelUrl = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+      const modelUrl = modelQuality === "full"
+        ? "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task"
+        : "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
       try {
         poseLandmarker = await PoseLandmarker.createFromOptions(vision, {
           baseOptions: { modelAssetPath: modelUrl, delegate: "GPU" },
@@ -742,17 +770,31 @@
         });
       }
       statusDot.className = "dot ok";
-      statusText.textContent = targetMode === "front" ? "AI骨格: 手前ロック中" : "AI骨格: 全体解析";
+      updateStatusLabel();
     } catch (e) {
       statusDot.className = "dot err";
       statusText.textContent = "AIオフライン (タップで再接続)";
       statusPill.classList.add("retryable");
     }
   }
+  function updateStatusLabel() {
+    const tag = modelQuality === "full" ? "高精度" : "軽量";
+    statusText.textContent = targetMode === "front" ? `${tag}AI: 手前ロック中` : `${tag}AI: 全体解析`;
+  }
   statusPill.onclick = () => {
     if (statusPill.classList.contains("retryable")) initAI();
   };
   initAI();
+
+  function resetTracking() {
+    smoothLm = null;
+    smoothElbow = smoothKnee = smoothShoulder = null;
+    wristTrail = [];
+    prevWrist = null;
+    swingActive = false;
+    swingPeak = null;
+    prepBuffer = [];
+  }
 
   // Video Load
   videoInput.onchange = (e) => {
@@ -763,10 +805,9 @@
     video.playbackRate = 0.25;
     emptyOverlay.classList.add("hidden");
     logs = [];
-    wristTrail = [];
-    prevWrist = null;
     lastDiagAt = -99;
     loopA = loopB = null;
+    resetTracking();
     renderLogs();
     video.onloadedmetadata = () => {
       seekBar.max = video.duration || 0;
@@ -808,6 +849,7 @@
     processFrame();
   };
   seekBar.oninput = () => {
+    resetTracking();
     video.currentTime = parseFloat(seekBar.value);
     curTime.textContent = video.currentTime.toFixed(2) + "s";
     processFrame();
@@ -842,11 +884,15 @@
       };
     });
   }
+  bindSeg("modelSeg", b => {
+    if (modelQuality !== b.dataset.val) {
+      modelQuality = b.dataset.val;
+      initAI();
+    }
+  });
   bindSeg("targetSeg", b => {
     targetMode = b.dataset.val;
-    if (poseLandmarker) {
-      statusText.textContent = targetMode === "front" ? "AI骨格: 手前ロック中" : "AI骨格: 全体解析";
-    }
+    if (poseLandmarker) updateStatusLabel();
   });
   bindSeg("handSeg", b => handMode = b.dataset.val);
   bindSeg("skelSeg", b => showSkel = b.dataset.val === "on");
@@ -907,7 +953,7 @@
     const filtered = logs.filter(l => logFilter === "all" || l.type === logFilter);
     logCount.textContent = `${filtered.length}件`;
     if (!filtered.length) {
-      logList.innerHTML = `<div class="log-empty">動画を再生すると3D骨格から打点前後・捻転差・重心を解析し<br>「◎ 良かった点」「▲ 改善点」を記録します（タップで移動）</div>`;
+      logList.innerHTML = `<div class="log-empty">スイングのインパクト瞬間（最高速ピーク）を自動検出し<br>サーブ／ストローク別に「◎ 良かった点」「▲ 改善点」を記録します</div>`;
       return;
     }
     logList.innerHTML = filtered.map(l => `
@@ -923,6 +969,7 @@
       el.onclick = () => {
         video.pause();
         playBtn.textContent = "▶";
+        resetTracking();
         video.currentTime = parseFloat(el.dataset.t);
         processFrame();
       };
@@ -955,6 +1002,7 @@
     if (bestMoment.time == null) return alert("まだスイングが検出されていません");
     video.pause();
     playBtn.textContent = "▶";
+    resetTracking();
     video.currentTime = bestMoment.time;
     processFrame();
   };
@@ -1034,16 +1082,88 @@
   const MAIN_JOINTS = [11,12,13,14,15,16,23,24,25,26,27,28];
 
   function pickTargetPose(poses) {
-    if (!poses || !poses.length) return null;
-    if (targetMode === "all" || poses.length === 1) return poses[0];
-    let best = poses[0], bestScore = -1;
-    for (const p of poses) {
+    if (!poses || !poses.length) return -1;
+    if (targetMode === "all" || poses.length === 1) return 0;
+    let bestIdx = 0, bestScore = -1;
+    poses.forEach((p, i) => {
       const sh = Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y);
       const torso = Math.hypot(p[11].x - p[23].x, p[11].y - p[23].y);
       const score = sh * torso + (p[23].y + p[24].y) * 0.1;
-      if (score > bestScore) { bestScore = score; best = p; }
+      if (score > bestScore) { bestScore = score; bestIdx = i; }
+    });
+    return bestIdx;
+  }
+
+  // Evaluate Peak Impact (Serve vs Stroke)
+  function evaluateSwing(peak) {
+    if (!peak || peak.time - lastDiagAt < 1.1) return;
+    lastDiagAt = peak.time;
+
+    const minPrepKnee = prepBuffer.length
+      ? Math.min(...prepBuffer.map(b => b.knee))
+      : peak.knee;
+    const maxPrepTwist = prepBuffer.length
+      ? Math.max(...prepBuffer.map(b => b.twist))
+      : peak.twist;
+
+    let score = 75;
+    const t = peak.time;
+    const shot = peak.shot;
+
+    if (shot === "サーブ") {
+      // サーブ専用診断
+      if (peak.elbow >= 150) {
+        score += 10;
+        addLog("good", shot, t, `高い打点で肘がしっかり伸びています（肘${peak.elbow}°）。力強いサーブの形です。`);
+      } else {
+        score -= 8;
+        addLog("warn", shot, t, `インパクトで肘が曲がっています（肘${peak.elbow}°）。もう少し高い位置で捉えましょう。`);
+      }
+      if (minPrepKnee <= 148) {
+        score += 9;
+        addLog("good", shot, t, `構えで膝のタメ（最小${minPrepKnee}°）がしっかり作れており、上向きの推進力が出ています。`);
+      } else {
+        score -= 6;
+        addLog("warn", shot, t, `トスアップ時の膝の曲げが浅め（最小${minPrepKnee}°）です。もう一段沈み込むと伸びが出ます。`);
+      }
+      if (peak.shTilt >= 12) {
+        score += 5;
+      }
+    } else {
+      // ストローク（フォア／バック）専用診断
+      if (peak.depthCm >= 6) {
+        score += 10;
+        addLog("good", shot, t, `インパクト打点が体より前（+${peak.depthCm}cm）で捉えられています（肘${peak.elbow}°）。`);
+      } else {
+        score -= 8;
+        addLog("warn", shot, t, `打点がやや後ろ（${peak.depthCm}cm）です。もう少し前で捉えると押し込みやすくなります。`);
+      }
+      if (maxPrepTwist >= 22) {
+        score += 8;
+        addLog("good", shot, t, `テイクバック〜打球で肩と腰の捻転差（最大${maxPrepTwist}°）がしっかり作れています。`);
+      } else {
+        score -= 6;
+        addLog("warn", shot, t, `上体のひねりがやや浅め（最大${maxPrepTwist}°）です。肩をもう一段入れると球威が上がります。`);
+      }
+      if (peak.balance === "かかと▲") {
+        score -= 6;
+        addLog("warn", shot, t, `インパクトでかかと重心寄りです。母指球（つま先寄り）に体重を乗せると安定します。`);
+      } else {
+        score += 5;
+      }
     }
-    return best;
+
+    score = Math.max(45, Math.min(99, score));
+    document.getElementById("scoreVal").textContent = score;
+    document.getElementById("scoreShotLabel").textContent = `${shot} インパクト (${t.toFixed(2)}s)`;
+    document.getElementById("scoreDetail").textContent =
+      shot === "サーブ"
+        ? `打点肘: ${peak.elbow}° / 構え膝: ${minPrepKnee}° / 肩傾き: ${peak.shTilt}°`
+        : `3D打点: ${peak.depthTxt} / 最大捻転差: ${maxPrepTwist}° / 重心: ${peak.balance}`;
+
+    if (score >= bestMoment.score) {
+      bestMoment = { time: t, score, shot, detail: peak.depthTxt };
+    }
   }
 
   function processFrame() {
@@ -1057,9 +1177,23 @@
       res = poseLandmarker.detectForVideo(video, monotonicTs);
     } catch { return; }
 
-    const lm = pickTargetPose(res.landmarks);
-    const world = res.worldLandmarks?.[0];
-    if (!lm) return;
+    const idx = pickTargetPose(res.landmarks);
+    if (idx < 0) return;
+    const rawLm = res.landmarks[idx];
+    const world = res.worldLandmarks?.[idx];
+
+    // EMA Smoothing for Skeleton Coordinates (ブレ補正)
+    if (!smoothLm) {
+      smoothLm = rawLm.map(p => ({ ...p }));
+    } else {
+      for (let i = 0; i < rawLm.length; i++) {
+        smoothLm[i].x = ema(smoothLm[i].x, rawLm[i].x, 0.55);
+        smoothLm[i].y = ema(smoothLm[i].y, rawLm[i].y, 0.55);
+        smoothLm[i].z = ema(smoothLm[i].z, rawLm[i].z, 0.55);
+        smoothLm[i].visibility = rawLm[i].visibility;
+      }
+    }
+    const lm = smoothLm;
 
     const isRight = handMode === "right";
     const shIdx = isRight ? 12 : 11;
@@ -1070,19 +1204,25 @@
     const kneeIdx = isRight ? 26 : 25;
     const ankIdx = isRight ? 28 : 27;
 
-    // HUD Metrics: 肘角度・膝角度・肩傾き
-    const elbowDeg = calcAngle(lm[shIdx], lm[elIdx], lm[wrIdx]);
-    const kneeDeg = calcAngle(lm[hipIdx], lm[kneeIdx], lm[ankIdx]);
-    const shDx = lm[12].x - lm[11].x;
-    const shDy = lm[12].y - lm[11].y;
-    let shTilt = Math.round(Math.abs((Math.atan2(shDy, shDx) * 180) / Math.PI));
-    if (shTilt > 90) shTilt = 180 - shTilt;
+    // Confidence-filtered Angles
+    if (isVisible(lm, [shIdx, elIdx, wrIdx], 0.45)) {
+      smoothElbow = Math.round(ema(smoothElbow, calcAngle(lm[shIdx], lm[elIdx], lm[wrIdx]), 0.45));
+      mElbow.textContent = `${smoothElbow}°`;
+    }
+    if (isVisible(lm, [hipIdx, kneeIdx, ankIdx], 0.45)) {
+      smoothKnee = Math.round(ema(smoothKnee, calcAngle(lm[hipIdx], lm[kneeIdx], lm[ankIdx]), 0.45));
+      mKnee.textContent = `${smoothKnee}°`;
+    }
+    if (isVisible(lm, [11, 12], 0.5)) {
+      const shDx = lm[12].x - lm[11].x;
+      const shDy = lm[12].y - lm[11].y;
+      let rawTilt = Math.round(Math.abs((Math.atan2(shDy, shDx) * 180) / Math.PI));
+      if (rawTilt > 90) rawTilt = 180 - rawTilt;
+      smoothShoulder = Math.round(ema(smoothShoulder, rawTilt, 0.45));
+      mShoulder.textContent = `${smoothShoulder}°`;
+    }
 
-    mElbow.textContent = `${elbowDeg}°`;
-    mKnee.textContent = `${kneeDeg}°`;
-    mShoulder.textContent = `${shTilt}°`;
-
-    // 3D Metrics (for AI Diagnosis)
+    // 3D Metrics
     const hipCx = (lm[23].x + lm[24].x) / 2;
     const hipCy = (lm[23].y + lm[24].y) / 2;
     const depthCm = world
@@ -1090,61 +1230,66 @@
       : Math.round((hipCx - lm[wrIdx].x) * 60);
     lastDepthTxt = depthCm >= 0 ? `前+${depthCm}cm` : `遅${depthCm}cm`;
 
-    const shAng = world
-      ? Math.atan2(world[12].z - world[11].z, world[12].x - world[11].x)
-      : Math.atan2(lm[12].y - lm[11].y, lm[12].x - lm[11].x);
-    const hipAng = world
-      ? Math.atan2(world[24].z - world[23].z, world[24].x - world[23].x)
-      : Math.atan2(lm[24].y - lm[23].y, lm[24].x - lm[23].x);
-    const twistDeg = Math.min(90, Math.round(Math.abs(((shAng - hipAng) * 180) / Math.PI) % 90));
+    // Twist (only when shoulders & hips are visible to prevent abnormal 85° spikes)
+    let twistDeg = 0;
+    if (isVisible(lm, [11, 12, 23, 24], 0.55)) {
+      const shAng = world
+        ? Math.atan2(world[12].z - world[11].z, world[12].x - world[11].x)
+        : Math.atan2(lm[12].y - lm[11].y, lm[12].x - lm[11].x);
+      const hipAng = world
+        ? Math.atan2(world[24].z - world[23].z, world[24].x - world[23].x)
+        : Math.atan2(lm[24].y - lm[23].y, lm[24].x - lm[23].x);
+      let diff = Math.abs(((shAng - hipAng) * 180) / Math.PI) % 180;
+      if (diff > 90) diff = 180 - diff;
+      twistDeg = Math.min(75, Math.round(diff));
+    }
 
     const heelY = (lm[29].y + lm[30].y) / 2;
     const toeY = (lm[31].y + lm[32].y) / 2;
     const balance = toeY >= heelY - 0.01 ? "つま先◎" : "かかと▲";
 
-    // Wrist speed & AI Auto Shot detection
+    // Keep short prep buffer (構えの膝・捻転差を記憶)
+    if (!video.paused && smoothKnee != null) {
+      prepBuffer.push({ knee: smoothKnee, twist: twistDeg });
+      if (prepBuffer.length > 18) prepBuffer.shift();
+    }
+
+    // Wrist Speed & Impact Peak Detection
     const wx = lm[wrIdx].x, wy = lm[wrIdx].y;
     wristTrail.push({ x: wx * canvas.width, y: wy * canvas.height });
     if (wristTrail.length > 18) wristTrail.shift();
 
-    if (prevWrist && !video.paused) {
+    if (prevWrist && !video.paused && isVisible(lm, [shIdx, wrIdx], 0.5)) {
       const spd = Math.hypot(wx - prevWrist.x, wy - prevWrist.y);
-      if (spd > 0.065 && video.currentTime - lastDiagAt > 1.2) {
-        lastDiagAt = video.currentTime;
+      const START_TH = 0.055;
+      const END_TH = 0.032;
+
+      if (spd >= START_TH) {
+        swingActive = true;
         let shot;
         if (wy < lm[shIdx].y - 0.08) shot = "サーブ";
         else if ((isRight && wx >= hipCx) || (!isRight && wx <= hipCx)) shot = "フォア";
         else shot = "バック";
 
-        let score = 76;
-        if (depthCm >= 6) {
-          score += 10;
-          addLog("good", shot, video.currentTime, `打点が体より前（+${depthCm}cm）で捉えられており、力が伝わりやすい形です。（肘${elbowDeg}°）`);
-        } else {
-          score -= 8;
-          addLog("warn", shot, video.currentTime, `打点がやや後ろ（${depthCm}cm）です。もう少し前でインパクトすると球威が上がります。（肘${elbowDeg}°）`);
+        if (!swingPeak || spd > swingPeak.spd) {
+          swingPeak = {
+            spd,
+            time: video.currentTime,
+            shot,
+            elbow: smoothElbow ?? 150,
+            knee: smoothKnee ?? 160,
+            shTilt: smoothShoulder ?? 10,
+            depthCm,
+            depthTxt: lastDepthTxt,
+            twist: twistDeg,
+            balance
+          };
         }
-        if (twistDeg >= 20) {
-          score += 8;
-          addLog("good", shot, video.currentTime, `肩と腰の捻転差（${twistDeg}°）がしっかり作れています。`);
-        } else {
-          score -= 6;
-          addLog("warn", shot, video.currentTime, `捻転差が小さめ（${twistDeg}°）です。テイクバックで上体をもう少しひねりましょう。`);
-        }
-        if (balance === "かかと▲") {
-          score -= 6;
-          addLog("warn", shot, video.currentTime, `インパクトでかかと重心寄りです。母指球に体重を乗せると安定します。`);
-        } else {
-          score += 4;
-        }
-        score = Math.max(45, Math.min(99, score));
-        document.getElementById("scoreVal").textContent = score;
-        document.getElementById("scoreShotLabel").textContent = `${shot} (${video.currentTime.toFixed(2)}s)`;
-        document.getElementById("scoreDetail").textContent =
-          `肘: ${elbowDeg}° / 膝: ${kneeDeg}° / 3D打点: ${lastDepthTxt} / 捻転差: ${twistDeg}°`;
-        if (score >= bestMoment.score) {
-          bestMoment = { time: video.currentTime, score, shot, detail: lastDepthTxt };
-        }
+      } else if (swingActive && spd < END_TH) {
+        // 最高速ピークを過ぎて減速したタイミングで診断確定
+        evaluateSwing(swingPeak);
+        swingActive = false;
+        swingPeak = null;
       }
     }
     prevWrist = { x: wx, y: wy };
@@ -1157,6 +1302,7 @@
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       const drawLink = (a, b, color, w) => {
+        if (!isVisible(lm, [a, b], 0.35)) return;
         ctx.strokeStyle = color;
         ctx.lineWidth = w * scale;
         ctx.beginPath();
@@ -1174,6 +1320,7 @@
       drawLink(nEl, nWr, "#cbd5e1", 3.5);
 
       MAIN_JOINTS.forEach(idx => {
+        if (!isVisible(lm, [idx], 0.35)) return;
         const isDom = idx === shIdx || idx === elIdx || idx === wrIdx;
         ctx.beginPath();
         ctx.arc(lm[idx].x * canvas.width, lm[idx].y * canvas.height, (isDom ? 5.5 : 4.2) * scale, 0, Math.PI * 2);
@@ -1218,6 +1365,7 @@
     if (video.src && !video.paused && !video.ended) {
       if (loopA != null && loopB != null && loopB > loopA && video.currentTime >= loopB) {
         video.currentTime = loopA;
+        resetTracking();
       }
       seekBar.value = video.currentTime;
       curTime.textContent = video.currentTime.toFixed(2) + "s";
