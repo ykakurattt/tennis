@@ -431,6 +431,8 @@
   .modal {
     width: 100%;
     max-width: 480px;
+    max-height: 82vh;
+    overflow-y: auto;
     background: #0f172a;
     border: 1px solid rgba(56, 189, 248, 0.35);
     border-radius: 20px;
@@ -453,16 +455,37 @@
     color: var(--lime);
     font-weight: 900;
   }
+  .guide-sec-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 3px 10px;
+    border-radius: 999px;
+    margin: 6px 0 8px;
+  }
+  .guide-sec-title.free {
+    background: rgba(56, 189, 248, 0.16);
+    color: var(--cyan);
+  }
+  .guide-sec-title.pro {
+    background: rgba(245, 158, 11, 0.18);
+    color: #fbbf24;
+    margin-top: 12px;
+  }
   .guide-item {
     background: var(--card-2);
     border: 1px solid var(--border);
     border-radius: 12px;
-    padding: 10px 12px;
-    margin-bottom: 8px;
-    font-size: 12px;
+    padding: 9px 12px;
+    margin-bottom: 7px;
+    font-size: 11.5px;
     line-height: 1.55;
   }
-  .guide-item strong { color: var(--cyan); display: block; margin-bottom: 2px; }
+  .guide-item strong { color: var(--cyan); display: block; margin-bottom: 2px; font-size: 12px; }
+  .guide-item.pro-item { border-color: rgba(245, 158, 11, 0.28); }
+  .guide-item.pro-item strong { color: #fbbf24; }
 </style>
 </head>
 <body>
@@ -673,27 +696,51 @@
   </div>
 </div>
 
-<!-- Help Modal -->
+<!-- Help Modal (無料版＆PRO版 取説) -->
 <div id="helpModal" class="modal-bg">
   <div class="modal">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-      <span style="font-size:15px;font-weight:900;">📖 かんたん使い方ガイド</span>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+      <span style="font-size:15px;font-weight:900;">📖 COURT PRO 3D 取扱説明書</span>
       <button id="closeHelpBtn" class="mini-btn">✕</button>
     </div>
+
+    <div class="guide-sec-title free">無料機能の使い方</div>
     <div class="guide-item">
-      <strong>① おすすめの撮影画角</strong>
-      右後ろ（左利きは左後ろ）斜め45度から、頭から足先まで全身が入る距離で撮るとAI精度が一番高くなります。
+      <strong>① 動画を選ぶ＆おすすめ画角</strong>
+      右上の「動画を選ぶ」から読み込みます。右後ろ（左利きは左後ろ）斜め45度・全身が入る距離で撮るとAI精度が最高になります。
     </div>
     <div class="guide-item">
-      <strong>② 診断ログはタップで移動</strong>
-      再生中に自動記録された「◎良かった点」「▲改善点」をタップすると、そのインパクト瞬間へ一発でジャンプします。
+      <strong>② AI診断ログ（タップで瞬間移動）</strong>
+      再生するとインパクトを自動検出し「◎良かった点」「▲改善点」を記録。ログをタップするとその瞬間へ一発でジャンプします。
     </div>
     <div class="guide-item">
       <strong>③ 2タップ球速計測</strong>
-      「球速計測」タブを選ぶと動画のすぐ下に計測ボタンが出ます。スローや「-1F / +1F」で①打点・②着弾をタップするだけです。
+      下の「球速計測」タブを選ぶと動画のすぐ下にボタンが出ます。スローや「-1F / +1F」で合わせて①打点・②着弾をタップします。
     </div>
-    <div style="font-size:11px;color:var(--muted);text-align:center;margin-top:8px;">
-      🔒 選んだ動画はスマホ内だけで処理され、外部には一切送信されません。
+
+    <div class="guide-sec-title pro">★ PRO機能の使い方（テスト版は無料解放OK）</div>
+    <div style="font-size:11px;color:var(--muted);margin-bottom:8px;">
+      ※右上の黄色い「PRO」ボタン →「テスト用：PRO機能を今すぐ無料解放」を押すと課金なしで全機能試せます。
+    </div>
+    <div class="guide-item pro-item">
+      <strong>・0.1x 超スロー再生</strong>
+      動画すぐ下の再生バーにある「0.1x」ボタンで、インパクト瞬間をコマ送り感覚でじっくり確認できます。
+    </div>
+    <div class="guide-item pro-item">
+      <strong>・A-B 反復ループ</strong>
+      「AI骨格」タブの一番下にある「A点」「B点」を押すと、その区間だけを繰り返し自動再生します。
+    </div>
+    <div class="guide-item pro-item">
+      <strong>・ベスト瞬間へ一発ジャンプ</strong>
+      「AI採点」タブを開くと動画のすぐ下に表示される「⚡ベスト瞬間へ」を押すと、最高スコアのインパクトへ自動移動します。
+    </div>
+    <div class="guide-item pro-item">
+      <strong>・3D骨格入りPNG保存 ＆ 無制限履歴</strong>
+      「AI採点」タブの「📷3D骨格PNG保存」で角度・骨格入りの画像を保存できます。「履歴に保存」も無制限（通常3件まで）になります。
+    </div>
+
+    <div style="font-size:10.5px;color:var(--muted);text-align:center;margin-top:10px;">
+      🔒 選んだ動画はスマホ内だけで処理され、外部サーバーには一切送信されません。
     </div>
   </div>
 </div>
