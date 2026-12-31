@@ -73,6 +73,7 @@
     font-size: 12px;
     font-weight: 700;
     cursor: pointer;
+    white-space: nowrap;
   }
   .btn:active { transform: scale(0.97); }
   .btn-pro {
@@ -126,7 +127,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 4px 9px;
+    padding: 4px 10px;
     border-radius: 999px;
     background: rgba(10, 15, 28, 0.72);
     border: 1px solid rgba(148, 163, 184, 0.3);
@@ -135,6 +136,7 @@
     font-weight: 700;
     color: #e2e8f0;
     pointer-events: auto;
+    white-space: nowrap;
   }
   .status-pill.retryable {
     cursor: pointer;
@@ -146,22 +148,26 @@
     height: 7px;
     border-radius: 50%;
     background: var(--amber);
+    flex-shrink: 0;
   }
   .dot.ok { background: var(--green); }
   .dot.err { background: var(--red); }
   .metrics-box {
     display: flex;
-    gap: 8px;
-    padding: 5px 9px;
+    gap: 10px;
+    padding: 5px 12px;
     border-radius: 12px;
     background: rgba(10, 15, 28, 0.72);
     border: 1px solid rgba(148, 163, 184, 0.28);
     backdrop-filter: blur(4px);
     text-align: center;
   }
-  .metric-item { min-width: 48px; }
-  .metric-label { font-size: 9px; color: var(--muted); }
-  .metric-val { font-size: 11px; font-weight: 800; color: var(--cyan); }
+  .metric-item { min-width: 42px; }
+  .metric-label { font-size: 9px; color: #cbd5e1; font-weight: 700; margin-bottom: 1px; }
+  .metric-val { font-size: 16px; font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .metric-val.elbow { color: var(--lime); }
+  .metric-val.knee { color: var(--cyan); }
+  .metric-val.shoulder { color: var(--amber); }
   .empty-overlay {
     position: absolute;
     inset: 0;
@@ -215,10 +221,11 @@
     background: var(--card-2);
     color: var(--text);
     border-radius: 10px;
-    padding: 6px 9px;
+    padding: 6px 8px;
     font-size: 11px;
     font-weight: 700;
     cursor: pointer;
+    white-space: nowrap;
   }
   .mini-btn.active {
     background: var(--cyan);
@@ -233,15 +240,16 @@
     margin-bottom: 8px;
   }
   .log-title {
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 800;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
+    white-space: nowrap;
   }
   .badge {
     font-size: 10px;
-    padding: 2px 7px;
+    padding: 2px 6px;
     border-radius: 999px;
     background: rgba(56, 189, 248, 0.16);
     color: var(--cyan);
@@ -435,20 +443,20 @@
     <div class="hud-top">
       <div id="statusPill" class="status-pill">
         <span id="statusDot" class="dot"></span>
-        <span id="statusText">3D AI 読込中...</span>
+        <span id="statusText">AI読込中...</span>
       </div>
       <div class="metrics-box">
         <div class="metric-item">
-          <div class="metric-label">3D打点</div>
-          <div id="mDepth" class="metric-val">--</div>
+          <div class="metric-label">肘角度</div>
+          <div id="mElbow" class="metric-val elbow">--°</div>
         </div>
         <div class="metric-item">
-          <div class="metric-label">捻転差</div>
-          <div id="mTwist" class="metric-val">--</div>
+          <div class="metric-label">膝角度</div>
+          <div id="mKnee" class="metric-val knee">--°</div>
         </div>
         <div class="metric-item">
-          <div class="metric-label">足元重心</div>
-          <div id="mBalance" class="metric-val">--</div>
+          <div class="metric-label">肩傾き</div>
+          <div id="mShoulder" class="metric-val shoulder">--°</div>
         </div>
       </div>
     </div>
@@ -640,9 +648,9 @@
   const statusPill = document.getElementById("statusPill");
   const statusDot = document.getElementById("statusDot");
   const statusText = document.getElementById("statusText");
-  const mDepth = document.getElementById("mDepth");
-  const mTwist = document.getElementById("mTwist");
-  const mBalance = document.getElementById("mBalance");
+  const mElbow = document.getElementById("mElbow");
+  const mKnee = document.getElementById("mKnee");
+  const mShoulder = document.getElementById("mShoulder");
   const seekBar = document.getElementById("seekBar");
   const curTime = document.getElementById("curTime");
   const durTime = document.getElementById("durTime");
@@ -674,8 +682,19 @@
   let hitTime = null;
   let landTime = null;
   let lastSpeedKmh = null;
+  let lastDepthTxt = "--";
   let monotonicTs = 1;
-  let rafId = null;
+
+  // Helper: 2D Angle (degrees)
+  function calcAngle(a, b, c) {
+    const abx = a.x - b.x, aby = a.y - b.y;
+    const cbx = c.x - b.x, cby = c.y - b.y;
+    const dot = abx * cbx + aby * cby;
+    const mag = Math.hypot(abx, aby) * Math.hypot(cbx, cby);
+    if (!mag) return 0;
+    const cos = Math.max(-1, Math.min(1, dot / mag));
+    return Math.round((Math.acos(cos) * 180) / Math.PI);
+  }
 
   // PRO UI Sync
   function syncProUI() {
@@ -712,7 +731,7 @@
   async function initAI() {
     statusPill.classList.remove("retryable");
     statusDot.className = "dot";
-    statusText.textContent = "3D AI 読込中...";
+    statusText.textContent = "AI読込中...";
     try {
       const vision = await FilesetResolver.forVisionTasks(
         "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
@@ -732,7 +751,7 @@
         });
       }
       statusDot.className = "dot ok";
-      statusText.textContent = targetMode === "front" ? "3D骨格: 手前ロック中" : "3D骨格: 全体解析";
+      statusText.textContent = targetMode === "front" ? "AI骨格: 手前ロック中" : "AI骨格: 全体解析";
     } catch (e) {
       statusDot.className = "dot err";
       statusText.textContent = "AIオフライン (タップで再接続)";
@@ -836,7 +855,7 @@
   bindSeg("targetSeg", b => {
     targetMode = b.dataset.val;
     if (poseLandmarker) {
-      statusText.textContent = targetMode === "front" ? "3D骨格: 手前ロック中" : "3D骨格: 全体解析";
+      statusText.textContent = targetMode === "front" ? "AI骨格: 手前ロック中" : "AI骨格: 全体解析";
     }
   });
   bindSeg("handSeg", b => handMode = b.dataset.val);
@@ -958,11 +977,16 @@
     const octx = out.getContext("2d");
     octx.drawImage(video, 0, 0, out.width, out.height);
     octx.drawImage(canvas, 0, 0);
-    octx.fillStyle = "rgba(10,15,28,0.75)";
-    octx.fillRect(14, out.height - 46, 260, 32);
+    const fs = Math.max(16, Math.round(out.width / 36));
+    octx.fillStyle = "rgba(10,15,28,0.78)";
+    octx.fillRect(14, out.height - fs * 2.4, out.width * 0.72, fs * 1.9);
     octx.fillStyle = "#a3e635";
-    octx.font = "bold 15px sans-serif";
-    octx.fillText(`COURT PRO 3D | ${mDepth.textContent} / ${mTwist.textContent}`, 24, out.height - 25);
+    octx.font = `bold ${fs}px sans-serif`;
+    octx.fillText(
+      `COURT PRO 3D | 肘${mElbow.textContent} 膝${mKnee.textContent} 肩${mShoulder.textContent}`,
+      24,
+      out.height - fs * 1.05
+    );
     const a = document.createElement("a");
     a.href = out.toDataURL("image/png");
     a.download = `court-pro-3d-${Date.now()}.png`;
@@ -1003,7 +1027,7 @@
       shot: bestMoment.shot || "フォーム解析",
       score: bestMoment.score || "--",
       speed: lastSpeedKmh,
-      depth: mDepth.textContent
+      depth: lastDepthTxt
     });
     localStorage.setItem("cp3d_hist", JSON.stringify(list));
     renderHistory();
@@ -1017,11 +1041,11 @@
   // 3D Pose Connections
   const BODY_LINKS = [[11,12],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
   const FOOT_LINKS = [[27,29],[29,31],[27,31],[28,30],[30,32],[28,32]];
+  const MAIN_JOINTS = [11,12,13,14,15,16,23,24,25,26,27,28];
 
   function pickTargetPose(poses) {
     if (!poses || !poses.length) return null;
     if (targetMode === "all" || poses.length === 1) return poses[0];
-    // Pick largest / foreground player by torso area
     let best = poses[0], bestScore = -1;
     for (const p of poses) {
       const sh = Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y);
@@ -1052,13 +1076,29 @@
     const elIdx = isRight ? 14 : 13;
     const wrIdx = isRight ? 16 : 15;
     const inIdx = isRight ? 20 : 19;
+    const hipIdx = isRight ? 24 : 23;
+    const kneeIdx = isRight ? 26 : 25;
+    const ankIdx = isRight ? 28 : 27;
 
-    // 3D Metrics
+    // HUD Metrics: 肘角度・膝角度・肩傾き
+    const elbowDeg = calcAngle(lm[shIdx], lm[elIdx], lm[wrIdx]);
+    const kneeDeg = calcAngle(lm[hipIdx], lm[kneeIdx], lm[ankIdx]);
+    const shDx = lm[12].x - lm[11].x;
+    const shDy = lm[12].y - lm[11].y;
+    let shTilt = Math.round(Math.abs((Math.atan2(shDy, shDx) * 180) / Math.PI));
+    if (shTilt > 90) shTilt = 180 - shTilt;
+
+    mElbow.textContent = `${elbowDeg}°`;
+    mKnee.textContent = `${kneeDeg}°`;
+    mShoulder.textContent = `${shTilt}°`;
+
+    // 3D Metrics (for AI Diagnosis)
     const hipCx = (lm[23].x + lm[24].x) / 2;
     const hipCy = (lm[23].y + lm[24].y) / 2;
     const depthCm = world
       ? Math.round(((world[23].z + world[24].z) / 2 - world[wrIdx].z) * 100)
       : Math.round((hipCx - lm[wrIdx].x) * 60);
+    lastDepthTxt = depthCm >= 0 ? `前+${depthCm}cm` : `遅${depthCm}cm`;
 
     const shAng = world
       ? Math.atan2(world[12].z - world[11].z, world[12].x - world[11].x)
@@ -1071,10 +1111,6 @@
     const heelY = (lm[29].y + lm[30].y) / 2;
     const toeY = (lm[31].y + lm[32].y) / 2;
     const balance = toeY >= heelY - 0.01 ? "つま先◎" : "かかと▲";
-
-    mDepth.textContent = depthCm >= 0 ? `前+${depthCm}cm` : `遅${depthCm}cm`;
-    mTwist.textContent = `${twistDeg}°`;
-    mBalance.textContent = balance;
 
     // Wrist speed & Shot detection
     const wx = lm[wrIdx].x, wy = lm[wrIdx].y;
@@ -1097,10 +1133,10 @@
         let score = 76;
         if (depthCm >= 6) {
           score += 10;
-          addLog("good", shot, video.currentTime, `打点が体より前（+${depthCm}cm）で捉えられており、力が伝わりやすい形です。`);
+          addLog("good", shot, video.currentTime, `打点が体より前（+${depthCm}cm）で捉えられており、力が伝わりやすい形です。（肘${elbowDeg}°）`);
         } else {
           score -= 8;
-          addLog("warn", shot, video.currentTime, `打点がやや後ろ（${depthCm}cm）です。もう少し前でインパクトすると球威が上がります。`);
+          addLog("warn", shot, video.currentTime, `打点がやや後ろ（${depthCm}cm）です。もう少し前でインパクトすると球威が上がります。（肘${elbowDeg}°）`);
         }
         if (twistDeg >= 20) {
           score += 8;
@@ -1119,40 +1155,57 @@
         document.getElementById("scoreVal").textContent = score;
         document.getElementById("scoreShotLabel").textContent = `${shot} (${video.currentTime.toFixed(2)}s)`;
         document.getElementById("scoreDetail").textContent =
-          `3D打点: ${mDepth.textContent} / 捻転差: ${twistDeg}° / 足元重心: ${balance}`;
+          `肘: ${elbowDeg}° / 膝: ${kneeDeg}° / 3D打点: ${lastDepthTxt} / 捻転差: ${twistDeg}°`;
         if (score >= bestMoment.score) {
-          bestMoment = { time: video.currentTime, score, shot, detail: mDepth.textContent };
+          bestMoment = { time: video.currentTime, score, shot, detail: lastDepthTxt };
         }
       }
     }
     prevWrist = { x: wx, y: wy };
 
+    // Resolution-aware thickness (高画質動画でもくっきり太く表示)
+    const scale = Math.max(1, canvas.width / 460);
+
     // Draw Skeleton
     if (showSkel) {
-      const drawLink = (a, b, color, w = 3) => {
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      const drawLink = (a, b, color, w) => {
         ctx.strokeStyle = color;
-        ctx.lineWidth = w;
+        ctx.lineWidth = w * scale;
         ctx.beginPath();
         ctx.moveTo(lm[a].x * canvas.width, lm[a].y * canvas.height);
         ctx.lineTo(lm[b].x * canvas.width, lm[b].y * canvas.height);
         ctx.stroke();
       };
-      BODY_LINKS.forEach(([a, b]) => drawLink(a, b, "#38bdf8", 3));
-      FOOT_LINKS.forEach(([a, b]) => drawLink(a, b, balance === "かかと▲" ? "#f59e0b" : "#38bdf8", 2.5));
+      BODY_LINKS.forEach(([a, b]) => drawLink(a, b, "#38bdf8", 4.5));
+      FOOT_LINKS.forEach(([a, b]) => drawLink(a, b, balance === "かかと▲" ? "#f59e0b" : "#38bdf8", 3.5));
       // Dominant arm in neon lime
-      drawLink(shIdx, elIdx, "#a3e635", 4);
-      drawLink(elIdx, wrIdx, "#a3e635", 4);
-      drawLink(wrIdx, inIdx, "#a3e635", 3);
+      drawLink(shIdx, elIdx, "#a3e635", 5.5);
+      drawLink(elIdx, wrIdx, "#a3e635", 5.5);
+      drawLink(wrIdx, inIdx, "#a3e635", 4.0);
       // Non-dominant arm
       const nSh = isRight ? 11 : 12, nEl = isRight ? 13 : 14, nWr = isRight ? 15 : 16;
-      drawLink(nSh, nEl, "#94a3b8", 2.5);
-      drawLink(nEl, nWr, "#94a3b8", 2.5);
+      drawLink(nSh, nEl, "#cbd5e1", 3.5);
+      drawLink(nEl, nWr, "#cbd5e1", 3.5);
+
+      // Joint Dots
+      MAIN_JOINTS.forEach(idx => {
+        const isDom = idx === shIdx || idx === elIdx || idx === wrIdx;
+        ctx.beginPath();
+        ctx.arc(lm[idx].x * canvas.width, lm[idx].y * canvas.height, (isDom ? 5.5 : 4.2) * scale, 0, Math.PI * 2);
+        ctx.fillStyle = isDom ? "#a3e635" : "#38bdf8";
+        ctx.fill();
+        ctx.lineWidth = 1.6 * scale;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+      });
     }
 
     // Draw Wrist Trail
     if (showTrail && wristTrail.length > 2) {
-      ctx.strokeStyle = "rgba(163, 230, 53, 0.85)";
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = "rgba(163, 230, 53, 0.9)";
+      ctx.lineWidth = 4 * scale;
       ctx.beginPath();
       wristTrail.forEach((pt, i) => i ? ctx.lineTo(pt.x, pt.y) : ctx.moveTo(pt.x, pt.y));
       ctx.stroke();
@@ -1162,16 +1215,17 @@
     if (showAxis) {
       const ax = hipCx * canvas.width;
       const ay = hipCy * canvas.height;
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
-      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
+      ctx.lineWidth = 2 * scale;
+      ctx.setLineDash([7 * scale, 7 * scale]);
       ctx.beginPath();
-      ctx.moveTo(ax, ay - 90);
-      ctx.lineTo(ax, ay + 90);
+      ctx.moveTo(ax, ay - 110 * scale);
+      ctx.lineTo(ax, ay + 110 * scale);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = "#f59e0b";
       ctx.beginPath();
-      ctx.arc(ax, ay, 5, 0, Math.PI * 2);
+      ctx.arc(ax, ay, 5.5 * scale, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -1186,7 +1240,7 @@
       curTime.textContent = video.currentTime.toFixed(2) + "s";
       processFrame();
     }
-    rafId = requestAnimationFrame(tick);
+    requestAnimationFrame(tick);
   }
   tick();
 </script>
