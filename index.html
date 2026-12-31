@@ -3,7 +3,12 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>COURT PRO 3D - テニス3D AI骨格解析</title>
+<title>COURT PRO 3D - テニス3D AI骨格解析＆球速計測</title>
+<meta name="description" content="スマホだけで完結！テニス動画から3D AI骨格解析・フォーム診断・2タップ球速計測ができるWebアプリ（動画は端末内処理で安心）。" />
+<meta property="og:title" content="COURT PRO 3D - テニス3D AI骨格解析" />
+<meta property="og:description" content="スマホで撮ったテニス動画をAIが3D骨格解析。肘・膝・肩の角度、打点前後、2タップ球速計測がすぐ試せます。" />
+<meta property="og:type" content="website" />
+<meta name="twitter:card" content="summary" />
 <style>
   :root {
     --bg: #070b14;
@@ -37,45 +42,57 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 6px;
     padding: 6px 4px;
   }
   .brand {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
     font-weight: 900;
-    font-size: 16px;
+    font-size: 15px;
     letter-spacing: 0.04em;
+    white-space: nowrap;
   }
   .brand-icon {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     border-radius: 50%;
     background: radial-gradient(circle at 30% 30%, #d9f99d, #65a30d);
     color: #0f172a;
     display: grid;
     place-items: center;
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 900;
+    flex-shrink: 0;
   }
   .top-actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
   }
   .btn {
     border: 1px solid var(--border);
     background: var(--card-2);
     color: var(--text);
     border-radius: 999px;
-    padding: 7px 12px;
-    font-size: 12px;
+    padding: 7px 11px;
+    font-size: 11.5px;
     font-weight: 700;
     cursor: pointer;
     white-space: nowrap;
   }
   .btn:active { transform: scale(0.97); }
+  .btn-icon {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    font-size: 13px;
+    font-weight: 900;
+    color: var(--cyan);
+  }
   .btn-pro {
     background: linear-gradient(135deg, #f59e0b, #fbbf24);
     color: #0f172a;
@@ -175,13 +192,21 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 10px;
-    background: rgba(2, 6, 23, 0.72);
+    gap: 8px;
+    background: rgba(2, 6, 23, 0.76);
     z-index: 3;
     text-align: center;
     padding: 16px;
   }
   .empty-overlay.hidden { display: none; }
+  .privacy-note {
+    font-size: 10px;
+    color: #94a3b8;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 999px;
+    padding: 4px 10px;
+  }
   .card {
     background: var(--card);
     border: 1px solid var(--border);
@@ -395,7 +420,7 @@
   .modal-bg {
     position: fixed;
     inset: 0;
-    background: rgba(2, 6, 23, 0.8);
+    background: rgba(2, 6, 23, 0.82);
     display: none;
     align-items: flex-end;
     justify-content: center;
@@ -407,10 +432,11 @@
     width: 100%;
     max-width: 480px;
     background: #0f172a;
-    border: 1px solid rgba(245, 158, 11, 0.4);
+    border: 1px solid rgba(56, 189, 248, 0.35);
     border-radius: 20px;
     padding: 18px;
   }
+  .modal.pro-border { border-color: rgba(245, 158, 11, 0.45); }
   .modal ul {
     list-style: none;
     padding: 0;
@@ -420,12 +446,23 @@
     gap: 8px;
     font-size: 12px;
     color: #e2e8f0;
+    line-height: 1.5;
   }
   .modal li::before {
     content: "✓ ";
     color: var(--lime);
     font-weight: 900;
   }
+  .guide-item {
+    background: var(--card-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .guide-item strong { color: var(--cyan); display: block; margin-bottom: 2px; }
 </style>
 </head>
 <body>
@@ -437,6 +474,7 @@
       <span>COURT PRO 3D</span>
     </div>
     <div class="top-actions">
+      <button id="helpBtn" class="btn btn-icon" aria-label="使い方">?</button>
       <button id="proBadgeBtn" class="btn btn-pro">PRO</button>
       <label class="btn btn-primary" for="videoInput">動画を選ぶ</label>
       <input id="videoInput" type="file" accept="video/*" hidden />
@@ -472,7 +510,8 @@
     <div id="emptyOverlay" class="empty-overlay">
       <div style="font-size:14px;font-weight:800;">テニス動画を選んで3D解析を開始</div>
       <div style="font-size:11px;color:var(--muted);">おすすめ画角：右後ろ斜め45度・全身が入る距離</div>
-      <label class="btn btn-lime" for="videoInput">動画ファイルを選択</label>
+      <label class="btn btn-lime" for="videoInput" style="padding:8px 18px;font-size:12.5px;">動画ファイルを選択</label>
+      <div class="privacy-note">🔒 動画はスマホ内だけで解析（外部送信なし）</div>
     </div>
   </div>
 
@@ -627,23 +666,49 @@
   </div>
 </div>
 
-<!-- PRO Modal -->
-<div id="proModal" class="modal-bg">
+<!-- Help Modal -->
+<div id="helpModal" class="modal-bg">
   <div class="modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <span style="font-size:15px;font-weight:900;">📖 かんたん使い方ガイド</span>
+      <button id="closeHelpBtn" class="mini-btn">✕</button>
+    </div>
+    <div class="guide-item">
+      <strong>① おすすめの撮影画角</strong>
+      右後ろ（左利きは左後ろ）斜め45度から、頭から足先まで全身が入る距離で撮るとAI精度が一番高くなります。
+    </div>
+    <div class="guide-item">
+      <strong>② 診断ログはタップで移動</strong>
+      再生中に自動記録された「◎良かった点」「▲改善点」をタップすると、そのインパクト瞬間へ一発でジャンプします。
+    </div>
+    <div class="guide-item">
+      <strong>③ 2タップ球速計測</strong>
+      「球速計測」タブを選ぶと動画のすぐ下に計測ボタンが出ます。スローや「-1F / +1F」で①打点・②着弾をタップするだけです。
+    </div>
+    <div style="font-size:11px;color:var(--muted);text-align:center;margin-top:8px;">
+      🔒 選んだ動画はスマホ内だけで処理され、外部には一切送信されません。
+    </div>
+  </div>
+</div>
+
+<!-- PRO Modal (テスト版向け) -->
+<div id="proModal" class="modal-bg">
+  <div class="modal pro-border">
     <div style="display:flex;justify-content:space-between;align-items:center;">
-      <span class="btn btn-pro" style="font-size:10px;padding:4px 9px;">PRO プラン</span>
+      <span class="btn btn-pro" style="font-size:10px;padding:4px 9px;">テスト版 PROお試し</span>
       <button id="closeProBtn" class="mini-btn">✕</button>
     </div>
-    <h3 style="margin:10px 0 4px;font-size:17px;">COURT PRO 3D の全機能を解放</h3>
+    <h3 style="margin:10px 0 4px;font-size:16px;">テスト版のため全機能を無料で試せます</h3>
+    <div style="font-size:11px;color:var(--muted);">※課金は一切発生しません。下のボタンでいつでもON/OFFできます。</div>
     <ul>
       <li>0.1x 超スロー再生で3Dインパクトを精密確認</li>
       <li>A-B 反復ループでサーブ・打球を繰り返し練習</li>
-      <li>ベスト瞬間へ一発ジャンプ（構え・インパクト）</li>
-      <li>3D骨格入り高画質PNG保存（ロゴ＆数値合成）</li>
-      <li>無制限の履歴保存（無料プランは3件まで）</li>
+      <li>ベスト瞬間へ一発ジャンプ</li>
+      <li>3D骨格入り高画質PNG保存（数値合成）</li>
+      <li>無制限の履歴保存（通常は3件まで）</li>
     </ul>
     <button id="demoProToggleBtn" class="btn btn-lime" style="width:100%;padding:11px;font-size:13px;">
-      デモ用：PRO機能を今すぐ解放（無料テスト）
+      テスト用：PRO機能を今すぐ無料解放
     </button>
   </div>
 </div>
@@ -672,6 +737,7 @@
   const logList = document.getElementById("logList");
   const logCount = document.getElementById("logCount");
   const proModal = document.getElementById("proModal");
+  const helpModal = document.getElementById("helpModal");
   const proBadgeBtn = document.getElementById("proBadgeBtn");
   const demoProToggleBtn = document.getElementById("demoProToggleBtn");
 
@@ -724,13 +790,17 @@
     return indices.every(i => (lm[i]?.visibility ?? 1) >= minVis);
   }
 
-  // PRO UI Sync
+  // Help & PRO Modals
+  document.getElementById("helpBtn").onclick = () => helpModal.classList.add("open");
+  document.getElementById("closeHelpBtn").onclick = () => helpModal.classList.remove("open");
+  helpModal.onclick = (e) => { if (e.target === helpModal) helpModal.classList.remove("open"); };
+
   function syncProUI() {
     proBadgeBtn.textContent = isPro ? "PRO ON" : "PRO";
     proBadgeBtn.classList.toggle("active", isPro);
     demoProToggleBtn.textContent = isPro
-      ? "デモPROをOFFに戻す"
-      : "デモ用：PRO機能を今すぐ解放（無料テスト）";
+      ? "テストPROをOFFに戻す"
+      : "テスト用：PRO機能を今すぐ無料解放";
     document.querySelectorAll(".pro-lock").forEach(el => {
       el.style.display = isPro ? "none" : "inline";
     });
@@ -748,6 +818,7 @@
 
   proBadgeBtn.onclick = () => proModal.classList.add("open");
   document.getElementById("closeProBtn").onclick = () => proModal.classList.remove("open");
+  proModal.onclick = (e) => { if (e.target === proModal) proModal.classList.remove("open"); };
   demoProToggleBtn.onclick = () => {
     isPro = !isPro;
     localStorage.setItem("cp3d_pro", isPro ? "1" : "0");
