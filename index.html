@@ -391,12 +391,12 @@
     align-items: center;
     justify-content: space-between;
     background: var(--card-2);
-    border-radius: 14px;
-    padding: 12px;
-    margin-bottom: 10px;
+    border-radius: 12px;
+    padding: 9px 12px;
+    margin-bottom: 8px;
   }
   .score-num {
-    font-size: 34px;
+    font-size: 30px;
     font-weight: 900;
     color: var(--lime);
     line-height: 1;
@@ -537,7 +537,26 @@
     </div>
   </div>
 
-  <!-- AI Diagnosis Log (通常モード) -->
+  <!-- Score Dock Card (AI採点タブ時のみAI診断ログの上に表示) -->
+  <div id="scoreDockCard" class="card" style="display:none;border-color:rgba(163,230,53,0.45);">
+    <div class="score-box">
+      <div>
+        <div style="font-size:10px;color:var(--muted);">最新スイング 3D総合スコア</div>
+        <div id="scoreShotLabel" style="font-size:12.5px;font-weight:800;margin-top:2px;">未計測</div>
+      </div>
+      <div id="scoreVal" class="score-num">--</div>
+    </div>
+    <div id="scoreDetail" style="font-size:11px;color:var(--muted);line-height:1.5;">
+      動画を再生すると、インパクト瞬間のフォームから自動で100点満点採点します。
+    </div>
+    <div class="grid-2">
+      <button id="jumpBestBtn" class="mini-btn" style="padding:8px 6px;">⚡ ベスト瞬間へ <span class="pro-lock">🔒</span></button>
+      <button id="exportPngBtn" class="mini-btn" style="padding:8px 6px;">📷 3D骨格PNG保存 <span class="pro-lock">🔒</span></button>
+    </div>
+    <button id="saveHistBtn" class="btn btn-lime" style="width:100%;margin-top:8px;padding:8px;">この結果を履歴に保存</button>
+  </div>
+
+  <!-- AI Diagnosis Log (通常・AI採点モード) -->
   <div id="logCard" class="card">
     <div class="log-header">
       <div class="log-title">
@@ -629,23 +648,11 @@
     </div>
   </div>
 
-  <!-- Tab: AI採点 -->
+  <!-- Tab: AI採点（案内） -->
   <div id="panel-score" class="card panel">
-    <div class="score-box">
-      <div>
-        <div style="font-size:11px;color:var(--muted);">最新スイング 3D総合スコア</div>
-        <div id="scoreShotLabel" style="font-size:13px;font-weight:800;margin-top:2px;">未計測</div>
-      </div>
-      <div id="scoreVal" class="score-num">--</div>
+    <div style="font-size:12px;color:var(--muted);line-height:1.6;text-align:center;padding:6px 4px;">
+      動画を見ながら操作できるよう、AI診断ログの上（動画のすぐ下）に<strong style="color:var(--lime);">スコア・ベスト瞬間・PNG保存</strong>を表示しています。
     </div>
-    <div id="scoreDetail" style="font-size:12px;color:var(--muted);line-height:1.6;">
-      動画を再生すると、インパクト瞬間のフォームから自動で100点満点採点します。
-    </div>
-    <div class="grid-2">
-      <button id="jumpBestBtn" class="mini-btn">⚡ ベスト瞬間へ <span class="pro-lock">🔒</span></button>
-      <button id="exportPngBtn" class="mini-btn">📷 3D骨格PNG保存 <span class="pro-lock">🔒</span></button>
-    </div>
-    <button id="saveHistBtn" class="btn btn-lime" style="width:100%;margin-top:10px;">この結果を履歴に保存</button>
   </div>
 
   <!-- Tab: 球速計測（案内） -->
@@ -732,6 +739,7 @@
   const curTime = document.getElementById("curTime");
   const durTime = document.getElementById("durTime");
   const playBtn = document.getElementById("playBtn");
+  const scoreDockCard = document.getElementById("scoreDockCard");
   const logCard = document.getElementById("logCard");
   const speedDockCard = document.getElementById("speedDockCard");
   const logList = document.getElementById("logList");
@@ -950,7 +958,7 @@
     };
   });
 
-  // Tabs & Swap AI Log <-> Speed Dock
+  // Tabs & Dock Panels
   document.querySelectorAll(".tab-btn").forEach(btn => {
     btn.onclick = () => {
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
@@ -960,9 +968,11 @@
       document.getElementById("panel-" + tab).classList.add("active");
 
       const isSpeed = tab === "speed";
+      const isScore = tab === "score";
+      scoreDockCard.style.display = isScore ? "block" : "none";
       logCard.style.display = isSpeed ? "none" : "block";
       speedDockCard.style.display = isSpeed ? "block" : "none";
-      if (isSpeed) {
+      if (isSpeed || isScore) {
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
     };
