@@ -9,6 +9,19 @@
 <meta property="og:description" content="スマホで撮ったテニス動画をAIが3D骨格解析。肘・膝・肩の角度、打点前後、2タップ球速計測がすぐ試せます。" />
 <meta property="og:type" content="website" />
 <meta name="twitter:card" content="summary" />
+<!-- Amplitude Analytics -->
+<script src="https://cdn.amplitude.com/script/9fda46ba21e6e00ebe7296b371040239.js"></script>
+<script>
+  if (window.amplitude) {
+    if (window.sessionReplay) {
+      window.amplitude.add(window.sessionReplay.plugin({ sampleRate: 1 }));
+    }
+    window.amplitude.init('9fda46ba21e6e00ebe7296b371040239', {
+      fetchRemoteConfig: true,
+      autocapture: true
+    });
+  }
+</script>
 <style>
   :root {
     --bg: #070b14;
@@ -753,10 +766,7 @@
       <button id="closeProBtn" class="mini-btn">✕</button>
     </div>
     <h3 style="margin:10px 0 4px;font-size:16px;">テスト版のため全機能を無料で試せます</h3>
-    <div style="font-size:11px;color:var(--muted);line-height:1.5;">
-      ※テスト期間中は課金は一切発生しません。下のボタンでいつでもON/OFFできます。<br>
-      ※テスト終了後、PRO機能の無料開放期間は終了します。
-    </div>
+    <div style="font-size:11px;color:var(--muted);">※課金は一切発生しません。下のボタンでいつでもON/OFFできます。</div>
     <ul>
       <li>0.1x 超スロー再生で3Dインパクトを精密確認</li>
       <li>A-B 反復ループでサーブ・打球を繰り返し練習</li>
@@ -772,6 +782,11 @@
 
 <script type="module">
   import { FilesetResolver, PoseLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+  // Safe Amplitude tracker
+  const track = (name, props = {}) => {
+    try { window.amplitude?.track(name, props); } catch {}
+  };
 
   // DOM
   const video = document.getElementById("video");
@@ -849,7 +864,10 @@
   }
 
   // Help & PRO Modals
-  document.getElementById("helpBtn").onclick = () => helpModal.classList.add("open");
+  document.getElementById("helpBtn").onclick = () => {
+    helpModal.classList.add("open");
+    track("help_opened");
+  };
   document.getElementById("closeHelpBtn").onclick = () => helpModal.classList.remove("open");
   helpModal.onclick = (e) => { if (e.target === helpModal) helpModal.classList.remove("open"); };
 
@@ -871,10 +889,14 @@
   function requirePro() {
     if (isPro) return true;
     proModal.classList.add("open");
+    track("pro_modal_opened");
     return false;
   }
 
-  proBadgeBtn.onclick = () => proModal.classList.add("open");
+  proBadgeBtn.onclick = () => {
+    proModal.classList.add("open");
+    track("pro_modal_opened");
+  };
   document.getElementById("closeProBtn").onclick = () => proModal.classList.remove("open");
   proModal.onclick = (e) => { if (e.target === proModal) proModal.classList.remove("open"); };
   demoProToggleBtn.onclick = () => {
@@ -882,6 +904,7 @@
     localStorage.setItem("cp3d_pro", isPro ? "1" : "0");
     syncProUI();
     proModal.classList.remove("open");
+    track("test_pro_toggled", { enabled: isPro });
   };
 
   // Init MediaPipe Pose Landmarker (Full / Lite)
@@ -944,6 +967,7 @@
   videoInput.onchange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    track("video_loaded");
     const url = URL.createObjectURL(file);
     video.src = url;
     video.playbackRate = 0.25;
@@ -1156,6 +1180,7 @@
     const kmh = Math.round((speedDist / dt) * 3.6);
     lastSpeedKmh = kmh;
     document.getElementById("speedResult").textContent = `${kmh} km/h`;
+    track("speed_measured", { kmh });
   }
 
   // Best Jump & PNG Export
@@ -1167,6 +1192,7 @@
     resetTracking();
     video.currentTime = bestMoment.time;
     processFrame();
+    track("best_moment_jumped");
   };
   document.getElementById("exportPngBtn").onclick = () => {
     if (!requirePro()) return;
@@ -1191,6 +1217,7 @@
     a.href = out.toDataURL("image/png");
     a.download = `court-pro-3d-${Date.now()}.png`;
     a.click();
+    track("png_exported");
   };
 
   // History
@@ -1231,6 +1258,7 @@
     });
     localStorage.setItem("cp3d_hist", JSON.stringify(list));
     renderHistory();
+    track("history_saved");
     alert("履歴に保存しました");
   };
   document.getElementById("clearHistBtn").onclick = () => {
