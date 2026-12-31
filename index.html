@@ -287,6 +287,20 @@
     color: var(--muted);
     margin-bottom: 3px;
   }
+  .speed-dock-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .speed-inline {
+    font-size: 26px;
+    font-weight: 900;
+    color: var(--cyan);
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
   .tabs {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
@@ -361,13 +375,6 @@
     font-weight: 900;
     color: var(--lime);
     line-height: 1;
-  }
-  .speed-big {
-    font-size: 36px;
-    font-weight: 900;
-    color: var(--cyan);
-    text-align: center;
-    margin: 6px 0;
   }
   .grid-2 {
     display: grid;
@@ -491,8 +498,8 @@
     </div>
   </div>
 
-  <!-- AI Diagnosis Log -->
-  <div class="card">
+  <!-- AI Diagnosis Log (通常モード) -->
+  <div id="logCard" class="card">
     <div class="log-header">
       <div class="log-title">
         <span>AI診断ログ</span>
@@ -507,6 +514,24 @@
     </div>
     <div id="logList" class="log-list">
       <div class="log-empty">スイングのインパクト瞬間（最高速ピーク）を自動検出し<br>サーブ／ストローク別に「◎ 良かった点」「▲ 改善点」を記録します</div>
+    </div>
+  </div>
+
+  <!-- Speed Dock Card (球速計測モード時のみここに表示) -->
+  <div id="speedDockCard" class="card" style="display:none;border-color:rgba(56,189,248,0.45);">
+    <div class="speed-dock-top">
+      <div class="log-title">⚡ 球速計測</div>
+      <div id="speedResult" class="speed-inline">-- km/h</div>
+      <button id="resetSpeedBtn" class="mini-btn">リセット</button>
+    </div>
+    <div class="seg" id="distSeg" style="justify-content:center;margin-bottom:8px;">
+      <button class="pill active" data-dist="18.2">サーブ 18.2m</button>
+      <button class="pill" data-dist="23.8">ストローク 23.8m</button>
+      <button class="pill" data-dist="11.9">ボレー 11.9m</button>
+    </div>
+    <div class="grid-2" style="margin-top:0;">
+      <button id="tapHitBtn" class="btn btn-primary" style="padding:10px 8px;">① 打点 (<span id="hitTimeTxt">--</span>)</button>
+      <button id="tapLandBtn" class="btn btn-lime" style="padding:10px 8px;">② 着弾 (<span id="landTimeTxt">--</span>)</button>
     </div>
   </div>
 
@@ -584,23 +609,11 @@
     <button id="saveHistBtn" class="btn btn-lime" style="width:100%;margin-top:10px;">この結果を履歴に保存</button>
   </div>
 
-  <!-- Tab: 球速計測 -->
+  <!-- Tab: 球速計測（案内） -->
   <div id="panel-speed" class="card panel">
-    <div class="row">
-      <div class="row-label">計測距離</div>
-      <div class="seg" id="distSeg">
-        <button class="pill active" data-dist="18.2">サーブ 18.2m</button>
-        <button class="pill" data-dist="23.8">ストローク 23.8m</button>
-        <button class="pill" data-dist="11.9">ボレー 11.9m</button>
-      </div>
-    </div>
-    <div id="speedResult" class="speed-big">-- km/h</div>
-    <div style="font-size:11px;color:var(--muted);text-align:center;margin-bottom:8px;">
-      インパクト瞬間で「打点」、着弾瞬間で「着弾」をタップ
-    </div>
-    <div class="grid-2">
-      <button id="tapHitBtn" class="btn btn-primary">① 打点 (<span id="hitTimeTxt">--</span>)</button>
-      <button id="tapLandBtn" class="btn btn-lime">② 着弾 (<span id="landTimeTxt">--</span>)</button>
+    <div style="font-size:12px;color:var(--muted);line-height:1.6;text-align:center;padding:6px 4px;">
+      動画を見ながら操作できるよう、上の<strong style="color:var(--cyan);">「⚡ 球速計測」</strong>にボタンを表示しています。<br>
+      スロー再生や「-1F / +1F」で合わせて①打点・②着弾をタップしてください。
     </div>
   </div>
 
@@ -654,6 +667,8 @@
   const curTime = document.getElementById("curTime");
   const durTime = document.getElementById("durTime");
   const playBtn = document.getElementById("playBtn");
+  const logCard = document.getElementById("logCard");
+  const speedDockCard = document.getElementById("speedDockCard");
   const logList = document.getElementById("logList");
   const logCount = document.getElementById("logCount");
   const proModal = document.getElementById("proModal");
@@ -691,7 +706,7 @@
   let smoothShoulder = null;
   let swingActive = false;
   let swingPeak = null;
-  let prepBuffer = []; // 直前フレームの構えデータ（膝のタメ・最大捻転差）
+  let prepBuffer = [];
 
   const ema = (prev, next, alpha = 0.45) => prev == null ? next : prev * (1 - alpha) + next * alpha;
 
@@ -864,13 +879,21 @@
     };
   });
 
-  // Tabs & Segments
+  // Tabs & Swap AI Log <-> Speed Dock
   document.querySelectorAll(".tab-btn").forEach(btn => {
     btn.onclick = () => {
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
       document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
       btn.classList.add("active");
-      document.getElementById("panel-" + btn.dataset.tab).classList.add("active");
+      const tab = btn.dataset.tab;
+      document.getElementById("panel-" + tab).classList.add("active");
+
+      const isSpeed = tab === "speed";
+      logCard.style.display = isSpeed ? "none" : "block";
+      speedDockCard.style.display = isSpeed ? "block" : "none";
+      if (isSpeed) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     };
   });
 
@@ -986,6 +1009,14 @@
     landTime = video.currentTime;
     document.getElementById("landTimeTxt").textContent = landTime.toFixed(2) + "s";
     calcSpeed();
+  };
+  document.getElementById("resetSpeedBtn").onclick = () => {
+    hitTime = null;
+    landTime = null;
+    lastSpeedKmh = null;
+    document.getElementById("hitTimeTxt").textContent = "--";
+    document.getElementById("landTimeTxt").textContent = "--";
+    document.getElementById("speedResult").textContent = "-- km/h";
   };
   function calcSpeed() {
     if (hitTime == null || landTime == null) return;
@@ -1111,7 +1142,6 @@
     const shot = peak.shot;
 
     if (shot === "サーブ") {
-      // サーブ専用診断
       if (peak.elbow >= 150) {
         score += 10;
         addLog("good", shot, t, `高い打点で肘がしっかり伸びています（肘${peak.elbow}°）。力強いサーブの形です。`);
@@ -1130,7 +1160,6 @@
         score += 5;
       }
     } else {
-      // ストローク（フォア／バック）専用診断
       if (peak.depthCm >= 6) {
         score += 10;
         addLog("good", shot, t, `インパクト打点が体より前（+${peak.depthCm}cm）で捉えられています（肘${peak.elbow}°）。`);
@@ -1182,7 +1211,6 @@
     const rawLm = res.landmarks[idx];
     const world = res.worldLandmarks?.[idx];
 
-    // EMA Smoothing for Skeleton Coordinates (ブレ補正)
     if (!smoothLm) {
       smoothLm = rawLm.map(p => ({ ...p }));
     } else {
@@ -1204,7 +1232,6 @@
     const kneeIdx = isRight ? 26 : 25;
     const ankIdx = isRight ? 28 : 27;
 
-    // Confidence-filtered Angles
     if (isVisible(lm, [shIdx, elIdx, wrIdx], 0.45)) {
       smoothElbow = Math.round(ema(smoothElbow, calcAngle(lm[shIdx], lm[elIdx], lm[wrIdx]), 0.45));
       mElbow.textContent = `${smoothElbow}°`;
@@ -1222,7 +1249,6 @@
       mShoulder.textContent = `${smoothShoulder}°`;
     }
 
-    // 3D Metrics
     const hipCx = (lm[23].x + lm[24].x) / 2;
     const hipCy = (lm[23].y + lm[24].y) / 2;
     const depthCm = world
@@ -1230,7 +1256,6 @@
       : Math.round((hipCx - lm[wrIdx].x) * 60);
     lastDepthTxt = depthCm >= 0 ? `前+${depthCm}cm` : `遅${depthCm}cm`;
 
-    // Twist (only when shoulders & hips are visible to prevent abnormal 85° spikes)
     let twistDeg = 0;
     if (isVisible(lm, [11, 12, 23, 24], 0.55)) {
       const shAng = world
@@ -1248,13 +1273,11 @@
     const toeY = (lm[31].y + lm[32].y) / 2;
     const balance = toeY >= heelY - 0.01 ? "つま先◎" : "かかと▲";
 
-    // Keep short prep buffer (構えの膝・捻転差を記憶)
     if (!video.paused && smoothKnee != null) {
       prepBuffer.push({ knee: smoothKnee, twist: twistDeg });
       if (prepBuffer.length > 18) prepBuffer.shift();
     }
 
-    // Wrist Speed & Impact Peak Detection
     const wx = lm[wrIdx].x, wy = lm[wrIdx].y;
     wristTrail.push({ x: wx * canvas.width, y: wy * canvas.height });
     if (wristTrail.length > 18) wristTrail.shift();
@@ -1286,7 +1309,6 @@
           };
         }
       } else if (swingActive && spd < END_TH) {
-        // 最高速ピークを過ぎて減速したタイミングで診断確定
         evaluateSwing(swingPeak);
         swingActive = false;
         swingPeak = null;
@@ -1294,10 +1316,8 @@
     }
     prevWrist = { x: wx, y: wy };
 
-    // Resolution-aware thickness
     const scale = Math.max(1, canvas.width / 460);
 
-    // Draw Skeleton
     if (showSkel) {
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
@@ -1332,7 +1352,6 @@
       });
     }
 
-    // Draw Wrist Trail
     if (showTrail && wristTrail.length > 2) {
       ctx.strokeStyle = "rgba(163, 230, 53, 0.9)";
       ctx.lineWidth = 4 * scale;
@@ -1341,7 +1360,6 @@
       ctx.stroke();
     }
 
-    // Draw Body Axis & Center of Gravity
     if (showAxis) {
       const ax = hipCx * canvas.width;
       const ay = hipCy * canvas.height;
