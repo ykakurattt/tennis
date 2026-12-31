@@ -1,921 +1,1194 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>テニス動画AI解析（ロックオン追跡）</title>
-  <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#0f172a">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <style>
-    :root {
-      --bg: #0f172a;
-      --card: #1e293b;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --green: #22c55e;
-      --orange: #f97316;
-      --red: #ef4444;
-    }
-
-    * {
-      box-sizing: border-box;
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    body {
-      margin: 0;
-      padding: 12px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background-color: var(--bg);
-      color: var(--text);
-      max-width: 720px;
-      margin-left: auto;
-      margin-right: auto;
-    }
-
-    header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 10px;
-    }
-
-    h1 {
-      font-size: 1.05rem;
-      margin: 0;
-      font-weight: 700;
-    }
-
-    .file-btn {
-      background-color: var(--accent);
-      color: #0f172a;
-      font-weight: 700;
-      font-size: 0.9rem;
-      padding: 8px 14px;
-      border-radius: 999px;
-      cursor: pointer;
-      display: inline-block;
-    }
-
-    input[type="file"] {
-      display: none;
-    }
-
-    .video-wrap {
-      position: relative;
-      background-color: #000;
-      border-radius: 12px;
-      overflow: hidden;
-      margin-bottom: 8px;
-      aspect-ratio: 16 / 9;
-      max-height: 60vh;
-      margin-left: auto;
-      margin-right: auto;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    video, canvas#overlay {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: fill;
-    }
-
-    canvas#overlay {
-      pointer-events: auto;
-      z-index: 2;
-      cursor: crosshair;
-      touch-action: none;
-    }
-
-    .video-placeholder {
-      color: var(--muted);
-      font-size: 0.9rem;
-      text-align: center;
-      padding: 20px;
-      z-index: 1;
-    }
-
-    .result-overlay {
-      position: absolute;
-      top: 4px;
-      right: 4px;
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid var(--accent);
-      border-radius: 5px;
-      padding: 2px 5px;
-      text-align: right;
-      z-index: 3;
-      display: none;
-      min-width: 44px;
-      line-height: 1.1;
-      pointer-events: none;
-    }
-
-    .speed-row {
-      display: flex;
-      align-items: baseline;
-      justify-content: flex-end;
-      gap: 1px;
-    }
-
-    .speed-num {
-      font-size: 0.72rem;
-      font-weight: 800;
-      color: #fff;
-      line-height: 1;
-    }
-
-    .speed-unit {
-      font-size: 0.48rem;
-      color: var(--accent);
-      font-weight: 700;
-    }
-
-    .shot-type {
-      font-size: 0.52rem;
-      font-weight: 800;
-      margin-top: 1px;
-      color: #facc15;
-    }
-
-    .seek-wrap {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 10px;
-      padding: 0 4px;
-      font-size: 0.78rem;
-      color: var(--muted);
-    }
-
-    .seek-wrap input[type="range"] {
-      flex: 1;
-    }
-
-    .card {
-      background-color: var(--card);
-      border-radius: 12px;
-      padding: 12px;
-      margin-bottom: 10px;
-    }
-
-    .controls-main {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      margin-bottom: 8px;
-    }
-
-    .controls-sub {
-      display: grid;
-      grid-template-columns: 1fr 1fr 1fr;
-      gap: 6px;
-      margin-bottom: 10px;
-    }
-
-    button {
-      border: none;
-      border-radius: 10px;
-      padding: 12px 8px;
-      font-size: 0.95rem;
-      font-weight: 700;
-      color: #fff;
-      background-color: #334155;
-      cursor: pointer;
-      touch-action: manipulation;
-    }
-
-    button:active {
-      opacity: 0.85;
-      transform: scale(0.98);
-    }
-
-    .btn-analyze {
-      background-color: var(--orange);
-      color: #fff;
-      font-size: 0.95rem;
-    }
-
-    .btn-play {
-      background-color: var(--accent);
-      color: #0f172a;
-      font-size: 0.95rem;
-    }
-
-    .btn-step {
-      padding: 8px 6px;
-      font-size: 0.8rem;
-      background-color: #334155;
-    }
-
-    .btn-clear {
-      background-color: #475569;
-      padding: 8px 12px;
-      font-size: 0.85rem;
-    }
-
-    .lock-info {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      font-size: 0.82rem;
-      color: #facc15;
-      background: #0f172a;
-      padding: 6px 10px;
-      border-radius: 8px;
-      margin-bottom: 10px;
-    }
-
-    .color-chip {
-      width: 14px;
-      height: 14px;
-      border-radius: 50%;
-      border: 1.5px solid #fff;
-      display: inline-block;
-      background-color: transparent;
-    }
-
-    .setting-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 8px;
-      font-size: 0.85rem;
-    }
-
-    .setting-row label {
-      color: var(--muted);
-      white-space: nowrap;
-    }
-
-    select, input[type="range"] {
-      flex: 1;
-    }
-
-    select {
-      background-color: #0f172a;
-      color: #fff;
-      border: 1px solid #475569;
-      border-radius: 8px;
-      padding: 8px;
-      font-size: 0.9rem;
-    }
-
-    .status-text {
-      font-size: 0.85rem;
-      color: var(--accent);
-      text-align: center;
-      margin: 6px 0 0;
-      min-height: 1.2em;
-    }
-
-    .legend {
-      display: flex;
-      justify-content: center;
-      gap: 16px;
-      font-size: 0.8rem;
-      color: var(--muted);
-      margin-top: 8px;
-    }
-
-    .dot {
-      display: inline-block;
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      margin-right: 4px;
-    }
-
-    .history-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 8px;
-    }
-
-    .history-header h2 {
-      font-size: 0.95rem;
-      margin: 0;
-    }
-
-    .history-list {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-    }
-
-    .history-item {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 8px 10px;
-      background-color: #0f172a;
-      border-radius: 8px;
-      margin-bottom: 6px;
-      font-size: 0.9rem;
-    }
-
-    .badge {
-      padding: 2px 8px;
-      border-radius: 6px;
-      font-size: 0.8rem;
-      font-weight: 700;
-      background: #334155;
-      color: #facc15;
-    }
-
-    .empty-msg {
-      color: var(--muted);
-      font-size: 0.85rem;
-      text-align: center;
-      padding: 8px;
-    }
-  </style>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>COURT PRO 3D - テニス3D AI骨格解析</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --card: #111827;
+    --card-2: #161f33;
+    --border: rgba(148, 163, 184, 0.18);
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --lime: #a3e635;
+    --cyan: #38bdf8;
+    --amber: #f59e0b;
+    --red: #ef4444;
+    --green: #22c55e;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    padding: 10px 10px 36px;
+  }
+  .app {
+    max-width: 520px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 4px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 900;
+    font-size: 16px;
+    letter-spacing: 0.04em;
+  }
+  .brand-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 30% 30%, #d9f99d, #65a30d);
+    color: #0f172a;
+    display: grid;
+    place-items: center;
+    font-size: 14px;
+    font-weight: 900;
+  }
+  .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--card-2);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 7px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn-pro {
+    background: linear-gradient(135deg, #f59e0b, #fbbf24);
+    color: #0f172a;
+    border: none;
+  }
+  .btn-pro.active {
+    background: linear-gradient(135deg, #22c55e, #86efac);
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, #0284c7, #38bdf8);
+    color: #082f49;
+    border: none;
+  }
+  .btn-lime {
+    background: var(--lime);
+    color: #0f172a;
+    border: none;
+  }
+  .stage-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    background: #020617;
+    border-radius: 16px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+  }
+  video, canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  canvas { pointer-events: none; }
+  .hud-top {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 6px;
+    pointer-events: none;
+    z-index: 4;
+  }
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: rgba(10, 15, 28, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    backdrop-filter: blur(4px);
+    font-size: 10px;
+    font-weight: 700;
+    color: #e2e8f0;
+    pointer-events: auto;
+  }
+  .status-pill.retryable {
+    cursor: pointer;
+    border-color: rgba(239, 68, 68, 0.7);
+    background: rgba(127, 29, 29, 0.78);
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--amber);
+  }
+  .dot.ok { background: var(--green); }
+  .dot.err { background: var(--red); }
+  .metrics-box {
+    display: flex;
+    gap: 8px;
+    padding: 5px 9px;
+    border-radius: 12px;
+    background: rgba(10, 15, 28, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    backdrop-filter: blur(4px);
+    text-align: center;
+  }
+  .metric-item { min-width: 48px; }
+  .metric-label { font-size: 9px; color: var(--muted); }
+  .metric-val { font-size: 11px; font-weight: 800; color: var(--cyan); }
+  .empty-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    background: rgba(2, 6, 23, 0.72);
+    z-index: 3;
+    text-align: center;
+    padding: 16px;
+  }
+  .empty-overlay.hidden { display: none; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 12px;
+  }
+  .seek-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .time-txt {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+    min-width: 42px;
+  }
+  input[type="range"] {
+    flex: 1;
+    accent-color: var(--cyan);
+  }
+  .ctrl-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .mini-btn {
+    border: 1px solid var(--border);
+    background: var(--card-2);
+    color: var(--text);
+    border-radius: 10px;
+    padding: 6px 9px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .mini-btn.active {
+    background: var(--cyan);
+    color: #082f49;
+    border-color: transparent;
+  }
+  .log-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .log-title {
+    font-size: 13px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .badge {
+    font-size: 10px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.16);
+    color: var(--cyan);
+  }
+  .log-list {
+    max-height: 150px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .log-empty {
+    font-size: 11px;
+    color: var(--muted);
+    text-align: center;
+    padding: 16px 8px;
+    line-height: 1.6;
+  }
+  .log-item {
+    background: var(--card-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 11px;
+    line-height: 1.45;
+    cursor: pointer;
+  }
+  .log-item.good { border-left: 3px solid var(--green); }
+  .log-item.warn { border-left: 3px solid var(--amber); }
+  .log-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    color: var(--muted);
+    margin-bottom: 3px;
+  }
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    background: var(--card);
+    padding: 5px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+  }
+  .tab-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+    padding: 8px 4px;
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .tab-btn.active {
+    background: var(--card-2);
+    color: var(--text);
+  }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+  }
+  .row:last-child { border-bottom: none; }
+  .row-label { font-size: 12px; color: var(--muted); font-weight: 700; }
+  .seg {
+    display: inline-flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .pill {
+    border: 1px solid var(--border);
+    background: var(--card-2);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .pill.active {
+    background: var(--lime);
+    color: #0f172a;
+    border-color: transparent;
+  }
+  .pill.cyan.active {
+    background: var(--cyan);
+    color: #082f49;
+  }
+  .score-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--card-2);
+    border-radius: 14px;
+    padding: 12px;
+    margin-bottom: 10px;
+  }
+  .score-num {
+    font-size: 34px;
+    font-weight: 900;
+    color: var(--lime);
+    line-height: 1;
+  }
+  .speed-big {
+    font-size: 36px;
+    font-weight: 900;
+    color: var(--cyan);
+    text-align: center;
+    margin: 6px 0;
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .hist-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: var(--card-2);
+    border-radius: 10px;
+    padding: 9px 10px;
+    margin-bottom: 6px;
+    font-size: 12px;
+  }
+  .modal-bg {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.8);
+    display: none;
+    align-items: flex-end;
+    justify-content: center;
+    z-index: 50;
+    padding: 12px;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    width: 100%;
+    max-width: 480px;
+    background: #0f172a;
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    border-radius: 20px;
+    padding: 18px;
+  }
+  .modal ul {
+    list-style: none;
+    padding: 0;
+    margin: 12px 0 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 12px;
+    color: #e2e8f0;
+  }
+  .modal li::before {
+    content: "✓ ";
+    color: var(--lime);
+    font-weight: 900;
+  }
+</style>
 </head>
 <body>
-
-  <header>
-    <h1>🎾 テニス動画AI解析</h1>
-    <label class="file-btn">
-      動画を選ぶ
-      <input type="file" id="videoInput" accept="video/*">
-    </label>
-  </header>
-
-  <div class="video-wrap" id="videoWrap">
-    <div class="video-placeholder" id="placeholder">
-      右上の「動画を選ぶ」から<br>テニス動画を選択してね
+<div class="app">
+  <!-- Header -->
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-icon">3D</div>
+      <span>COURT PRO 3D</span>
     </div>
-    <video id="video" playsinline webkit-playsinline muted preload="auto" style="display:none;"></video>
+    <div class="top-actions">
+      <button id="proBadgeBtn" class="btn btn-pro">PRO</button>
+      <label class="btn btn-primary" for="videoInput">動画を選ぶ</label>
+      <input id="videoInput" type="file" accept="video/*" hidden />
+    </div>
+  </div>
+
+  <!-- Video Stage -->
+  <div class="stage-wrap">
+    <video id="video" playsinline muted></video>
     <canvas id="overlay"></canvas>
-    <div class="result-overlay" id="resultOverlay">
-      <div class="speed-row">
-        <span class="speed-num" id="overlaySpeed">--</span>
-        <span class="speed-unit">km/h</span>
+
+    <div class="hud-top">
+      <div id="statusPill" class="status-pill">
+        <span id="statusDot" class="dot"></span>
+        <span id="statusText">3D AI 読込中...</span>
       </div>
-      <div class="shot-type" id="overlayType">--</div>
+      <div class="metrics-box">
+        <div class="metric-item">
+          <div class="metric-label">3D打点</div>
+          <div id="mDepth" class="metric-val">--</div>
+        </div>
+        <div class="metric-item">
+          <div class="metric-label">捻転差</div>
+          <div id="mTwist" class="metric-val">--</div>
+        </div>
+        <div class="metric-item">
+          <div class="metric-label">足元重心</div>
+          <div id="mBalance" class="metric-val">--</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="emptyOverlay" class="empty-overlay">
+      <div style="font-size:14px;font-weight:800;">テニス動画を選んで3D解析を開始</div>
+      <div style="font-size:11px;color:var(--muted);">おすすめ画角：右後ろ斜め45度・全身が入る距離</div>
+      <label class="btn btn-lime" for="videoInput">動画ファイルを選択</label>
     </div>
   </div>
 
-  <div class="seek-wrap">
-    <span id="timeLabel">0.0s</span>
-    <input type="range" id="seekBar" min="0" max="100" step="0.05" value="0">
-    <span id="durLabel">0.0s</span>
-  </div>
-
+  <!-- Playback Controls -->
   <div class="card">
-    <div class="lock-info" id="lockInfo">
-      <span class="color-chip" id="colorChip"></span>
-      <span id="lockText">再生またはシークバーでボールを出してタップ</span>
+    <div class="seek-row">
+      <span id="curTime" class="time-txt">0.00s</span>
+      <input id="seekBar" type="range" min="0" max="100" step="0.01" value="0" />
+      <span id="durTime" class="time-txt" style="text-align:right;">0.00s</span>
     </div>
-
-    <div class="controls-main">
-      <button type="button" class="btn-play" id="playBtn" onclick="togglePlay()">▶ 再生 / 停止</button>
-      <button type="button" class="btn-analyze" id="analyzeBtn" onclick="toggleAutoAnalyze()">🎯 追跡スタート</button>
-    </div>
-
-    <div class="controls-sub">
-      <button type="button" class="btn-step" onclick="stepVideo(-0.1)">⏪ -0.1秒</button>
-      <button type="button" class="btn-step" onclick="stepVideo(0.1)">+0.1秒 ⏩</button>
-      <button type="button" class="btn-step" onclick="resetLock()">ロック解除</button>
-    </div>
-
-    <div class="setting-row">
-      <label for="courtScale">コート基準：</label>
-      <select id="courtScale">
-        <option value="23.77">フルコート（23.77m）</option>
-        <option value="18.28">サーブ（18.28m）</option>
-        <option value="11.89">ハーフ（11.89m）</option>
-      </select>
-    </div>
-
-    <div class="setting-row">
-      <label for="playbackRate">解析速度：</label>
-      <select id="playbackRate" onchange="updatePlaybackRate()">
-        <option value="0.5" selected>0.5倍速（高精度・推奨）</option>
-        <option value="1.0">1.0倍速（標準）</option>
-        <option value="0.25">0.25倍速（超スロー）</option>
-      </select>
-    </div>
-
-    <div class="setting-row">
-      <label for="colorTol">色の許容幅：<span id="tolVal">75</span></label>
-      <input type="range" id="colorTol" min="30" max="130" value="75" oninput="document.getElementById('tolVal').textContent = this.value">
-    </div>
-
-    <p class="status-text" id="statusText">動画を選んで「再生 / 停止」を押してね</p>
-
-    <div class="legend">
-      <span><i class="dot" style="background:#f97316;"></i>奥の軌道</span>
-      <span><i class="dot" style="background:#22c55e;"></i>手前の軌道</span>
+    <div class="ctrl-row">
+      <div class="ctrl-group">
+        <button id="playBtn" class="mini-btn active">▶</button>
+        <button id="prevFrameBtn" class="mini-btn">-1F</button>
+        <button id="nextFrameBtn" class="mini-btn">+1F</button>
+      </div>
+      <div class="ctrl-group">
+        <button class="mini-btn speed-btn" data-speed="0.1" data-pro="1">0.1x 🔒</button>
+        <button class="mini-btn speed-btn active" data-speed="0.25">0.25x</button>
+        <button class="mini-btn speed-btn" data-speed="0.5">0.5x</button>
+        <button class="mini-btn speed-btn" data-speed="1">1.0x</button>
+      </div>
     </div>
   </div>
 
+  <!-- AI Diagnosis Log -->
   <div class="card">
-    <div class="history-header">
-      <h2>解析結果リスト</h2>
-      <button type="button" class="btn-clear" onclick="clearResults()">クリア</button>
+    <div class="log-header">
+      <div class="log-title">
+        <span>AI診断ログ</span>
+        <span id="logCount" class="badge">0件</span>
+      </div>
+      <div class="ctrl-group">
+        <button class="mini-btn filter-btn active" data-filter="all">すべて</button>
+        <button class="mini-btn filter-btn" data-filter="good">◎良</button>
+        <button class="mini-btn filter-btn" data-filter="warn">▲改</button>
+        <button id="clearLogBtn" class="mini-btn">クリア</button>
+      </div>
     </div>
-    <ul class="history-list" id="historyList">
-      <li class="empty-msg">追跡するとここに記録されるよ</li>
+    <div id="logList" class="log-list">
+      <div class="log-empty">動画を再生すると3D骨格から打点前後・捻転差・重心を解析し<br>「◎ 良かった点」「▲ 改善点」を記録します（タップで移動）</div>
+    </div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="pose">AI骨格</button>
+    <button class="tab-btn" data-tab="score">AI採点</button>
+    <button class="tab-btn" data-tab="speed">球速計測</button>
+    <button class="tab-btn" data-tab="history">履歴</button>
+  </div>
+
+  <!-- Tab: AI骨格 -->
+  <div id="panel-pose" class="card panel active">
+    <div class="row">
+      <div class="row-label">ショット種別</div>
+      <div class="seg" id="shotSeg">
+        <button class="pill active" data-val="auto">AI自動</button>
+        <button class="pill" data-val="serve">サーブ</button>
+        <button class="pill" data-val="forehand">フォア</button>
+        <button class="pill" data-val="backhand">バック</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="row-label">判定対象</div>
+      <div class="seg" id="targetSeg">
+        <button class="pill active" data-val="front">手前のみ</button>
+        <button class="pill" data-val="all">全体</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="row-label">利き手</div>
+      <div class="seg" id="handSeg">
+        <button class="pill cyan active" data-val="right">右利き</button>
+        <button class="pill cyan" data-val="left">左利き</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="row-label">3D骨格表示</div>
+      <div class="seg" id="skelSeg">
+        <button class="pill active" data-val="on">ON</button>
+        <button class="pill" data-val="off">OFF</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="row-label">ガイド表示</div>
+      <div class="seg">
+        <button id="trailToggle" class="pill cyan active">手首軌道 ON</button>
+        <button id="axisToggle" class="pill cyan active">体軸・重心 ON</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="row-label">A-Bループ <span id="abLockIcon">🔒</span></div>
+      <div class="seg">
+        <button id="setABtn" class="mini-btn">A点</button>
+        <button id="setBBtn" class="mini-btn">B点</button>
+        <button id="clearABBtn" class="mini-btn">解除</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab: AI採点 -->
+  <div id="panel-score" class="card panel">
+    <div class="score-box">
+      <div>
+        <div style="font-size:11px;color:var(--muted);">最新スイング 3D総合スコア</div>
+        <div id="scoreShotLabel" style="font-size:13px;font-weight:800;margin-top:2px;">未計測</div>
+      </div>
+      <div id="scoreVal" class="score-num">--</div>
+    </div>
+    <div id="scoreDetail" style="font-size:12px;color:var(--muted);line-height:1.6;">
+      動画を再生すると、打点前後・捻転差・足元重心から自動で100点満点採点します。
+    </div>
+    <div class="grid-2">
+      <button id="jumpBestBtn" class="mini-btn">⚡ ベスト瞬間へ <span class="pro-lock">🔒</span></button>
+      <button id="exportPngBtn" class="mini-btn">📷 3D骨格PNG保存 <span class="pro-lock">🔒</span></button>
+    </div>
+    <button id="saveHistBtn" class="btn btn-lime" style="width:100%;margin-top:10px;">この結果を履歴に保存</button>
+  </div>
+
+  <!-- Tab: 球速計測 -->
+  <div id="panel-speed" class="card panel">
+    <div class="row">
+      <div class="row-label">計測距離</div>
+      <div class="seg" id="distSeg">
+        <button class="pill active" data-dist="18.2">サーブ 18.2m</button>
+        <button class="pill" data-dist="23.8">ストローク 23.8m</button>
+        <button class="pill" data-dist="11.9">ボレー 11.9m</button>
+      </div>
+    </div>
+    <div id="speedResult" class="speed-big">-- km/h</div>
+    <div style="font-size:11px;color:var(--muted);text-align:center;margin-bottom:8px;">
+      インパクト瞬間で「打点」、着弾瞬間で「着弾」をタップ
+    </div>
+    <div class="grid-2">
+      <button id="tapHitBtn" class="btn btn-primary">① 打点 (<span id="hitTimeTxt">--</span>)</button>
+      <button id="tapLandBtn" class="btn btn-lime">② 着弾 (<span id="landTimeTxt">--</span>)</button>
+    </div>
+  </div>
+
+  <!-- Tab: 履歴 -->
+  <div id="panel-history" class="card panel">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <div style="font-size:12px;color:var(--muted);">保存履歴（無料3件 / PRO無制限）</div>
+      <button id="clearHistBtn" class="mini-btn">全削除</button>
+    </div>
+    <div id="histList"></div>
+  </div>
+</div>
+
+<!-- PRO Modal -->
+<div id="proModal" class="modal-bg">
+  <div class="modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <span class="btn btn-pro" style="font-size:10px;padding:4px 9px;">PRO プラン</span>
+      <button id="closeProBtn" class="mini-btn">✕</button>
+    </div>
+    <h3 style="margin:10px 0 4px;font-size:17px;">COURT PRO 3D の全機能を解放</h3>
+    <ul>
+      <li>0.1x 超スロー再生で3Dインパクトを精密確認</li>
+      <li>A-B 反復ループでサーブ・打球を繰り返し練習</li>
+      <li>ベスト瞬間へ一発ジャンプ（構え・インパクト）</li>
+      <li>3D骨格入り高画質PNG保存（ロゴ＆数値合成）</li>
+      <li>無制限の履歴保存（無料プランは3件まで）</li>
     </ul>
+    <button id="demoProToggleBtn" class="btn btn-lime" style="width:100%;padding:11px;font-size:13px;">
+      デモ用：PRO機能を今すぐ解放（無料テスト）
+    </button>
   </div>
+</div>
 
-  <canvas id="workCanvas" style="display:none;"></canvas>
+<script type="module">
+  import { FilesetResolver, PoseLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 
-  <script>
-    const videoWrap = document.getElementById('videoWrap');
-    const videoInput = document.getElementById('videoInput');
-    const video = document.getElementById('video');
-    const placeholder = document.getElementById('placeholder');
-    const overlay = document.getElementById('overlay');
-    const oCtx = overlay.getContext('2d');
-    const workCanvas = document.getElementById('workCanvas');
-    const wCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+  // DOM
+  const video = document.getElementById("video");
+  const canvas = document.getElementById("overlay");
+  const ctx = canvas.getContext("2d");
+  const videoInput = document.getElementById("videoInput");
+  const emptyOverlay = document.getElementById("emptyOverlay");
+  const statusPill = document.getElementById("statusPill");
+  const statusDot = document.getElementById("statusDot");
+  const statusText = document.getElementById("statusText");
+  const mDepth = document.getElementById("mDepth");
+  const mTwist = document.getElementById("mTwist");
+  const mBalance = document.getElementById("mBalance");
+  const seekBar = document.getElementById("seekBar");
+  const curTime = document.getElementById("curTime");
+  const durTime = document.getElementById("durTime");
+  const playBtn = document.getElementById("playBtn");
+  const logList = document.getElementById("logList");
+  const logCount = document.getElementById("logCount");
+  const proModal = document.getElementById("proModal");
+  const proBadgeBtn = document.getElementById("proBadgeBtn");
+  const demoProToggleBtn = document.getElementById("demoProToggleBtn");
 
-    const analyzeBtn = document.getElementById('analyzeBtn');
-    const statusText = document.getElementById('statusText');
-    const resultOverlay = document.getElementById('resultOverlay');
-    const overlaySpeed = document.getElementById('overlaySpeed');
-    const overlayType = document.getElementById('overlayType');
-    const courtScaleSelect = document.getElementById('courtScale');
-    const playbackRateSelect = document.getElementById('playbackRate');
-    const colorTolInput = document.getElementById('colorTol');
-    const historyList = document.getElementById('historyList');
-    const colorChip = document.getElementById('colorChip');
-    const lockText = document.getElementById('lockText');
-    const seekBar = document.getElementById('seekBar');
-    const timeLabel = document.getElementById('timeLabel');
-    const durLabel = document.getElementById('durLabel');
+  // State
+  let poseLandmarker = null;
+  let isPro = localStorage.getItem("cp3d_pro") === "1";
+  let shotMode = "auto";
+  let targetMode = "front";
+  let handMode = "right";
+  let showSkel = true;
+  let showTrail = true;
+  let showAxis = true;
+  let logFilter = "all";
+  let logs = [];
+  let wristTrail = [];
+  let prevWrist = null;
+  let lastDiagAt = -99;
+  let loopA = null;
+  let loopB = null;
+  let bestMoment = { time: null, score: 0, shot: "", detail: "" };
+  let speedDist = 18.2;
+  let hitTime = null;
+  let landTime = null;
+  let lastSpeedKmh = null;
+  let monotonicTs = 1;
+  let rafId = null;
 
-    let isAnalyzing = false;
-    let rafId = null;
-    let prevFrame = null;
-    let lastVideoTime = -1;
-
-    // 描画用（0.7秒で自動消去）と速度計算用を分離
-    let trailPoints = [];
-    let shotPoints = [];
-    let history = [];
-    let lastReportTime = 0;
-    let currentObjUrl = null;
-
-    let targetColor = null;
-    let lockedPos = null;
-    let velocity = { vx: 0, vy: 0 };
-    let lostFrames = 0;
-
-    const WORK_W = 480;
-    const WORK_H = 270;
-    workCanvas.width = WORK_W;
-    workCanvas.height = WORK_H;
-
-    function updatePlaybackRate() {
-      video.playbackRate = parseFloat(playbackRateSelect.value);
-    }
-
-    function stepVideo(sec) {
-      if (!video.src) return;
-      stopAnalysis();
-      video.pause();
-      video.currentTime = Math.max(0, Math.min(video.duration || 0, video.currentTime + sec));
-    }
-
-    function resetLock() {
-      targetColor = null;
-      lockedPos = null;
-      velocity = { vx: 0, vy: 0 };
-      lostFrames = 0;
-      trailPoints = [];
-      shotPoints = [];
-      colorChip.style.backgroundColor = 'transparent';
-      lockText.textContent = '再生またはシークバーでボールを出してタップ';
-      oCtx.clearRect(0, 0, overlay.width, overlay.height);
-    }
-
-    videoInput.addEventListener('change', (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      stopAnalysis();
-      if (currentObjUrl) URL.revokeObjectURL(currentObjUrl);
-      currentObjUrl = URL.createObjectURL(file);
-      video.muted = true;
-      video.src = currentObjUrl;
-      video.style.display = 'block';
-      placeholder.style.display = 'none';
-      video.load();
-      resetLock();
-      prevFrame = null;
-      lastVideoTime = -1;
-      resultOverlay.style.display = 'none';
-      statusText.textContent = '動画を読み込み中...';
+  // PRO UI Sync
+  function syncProUI() {
+    proBadgeBtn.textContent = isPro ? "PRO ON" : "PRO";
+    proBadgeBtn.classList.toggle("active", isPro);
+    demoProToggleBtn.textContent = isPro
+      ? "デモPROをOFFに戻す"
+      : "デモ用：PRO機能を今すぐ解放（無料テスト）";
+    document.querySelectorAll(".pro-lock").forEach(el => {
+      el.style.display = isPro ? "none" : "inline";
     });
+    document.getElementById("abLockIcon").style.display = isPro ? "none" : "inline";
+    const slowBtn = document.querySelector('.speed-btn[data-speed="0.1"]');
+    if (slowBtn) slowBtn.textContent = isPro ? "0.1x" : "0.1x 🔒";
+  }
+  syncProUI();
 
-    video.addEventListener('loadedmetadata', () => {
-      const vw = video.videoWidth || 640;
-      const vh = video.videoHeight || 360;
-      overlay.width = vw;
-      overlay.height = vh;
-      // タップ座標と動画がズレないように枠の縦横比を動画に合わせる
-      videoWrap.style.aspectRatio = `${vw} / ${vh}`;
+  function requirePro() {
+    if (isPro) return true;
+    proModal.classList.add("open");
+    return false;
+  }
 
-      seekBar.max = video.duration || 0;
-      seekBar.value = 0;
-      durLabel.textContent = (video.duration || 0).toFixed(1) + 's';
-      timeLabel.textContent = '0.0s';
-      video.currentTime = 0.01;
-      statusText.textContent = '準備OK！「再生 / 停止」かスライダーでボールを出してね';
-    });
+  proBadgeBtn.onclick = () => proModal.classList.add("open");
+  document.getElementById("closeProBtn").onclick = () => proModal.classList.remove("open");
+  demoProToggleBtn.onclick = () => {
+    isPro = !isPro;
+    localStorage.setItem("cp3d_pro", isPro ? "1" : "0");
+    syncProUI();
+    proModal.classList.remove("open");
+  };
 
-    video.addEventListener('timeupdate', () => {
-      seekBar.value = video.currentTime;
-      timeLabel.textContent = video.currentTime.toFixed(1) + 's';
-    });
-
-    video.addEventListener('error', () => {
-      statusText.textContent = '動画の形式に対応していないか、読み込みに失敗しました';
-    });
-
-    video.addEventListener('ended', () => {
-      if (isAnalyzing) {
-        finalizeShot();
-        stopAnalysis();
-        statusText.textContent = '動画の終わりまで追跡完了！';
-      }
-    });
-
-    seekBar.addEventListener('input', () => {
-      if (!video.src) return;
-      if (isAnalyzing) stopAnalysis();
-      video.currentTime = parseFloat(seekBar.value);
-      timeLabel.textContent = video.currentTime.toFixed(1) + 's';
-      trailPoints = [];
-      shotPoints = [];
-      oCtx.clearRect(0, 0, overlay.width, overlay.height);
-    });
-
-    // 画面タップで周辺の最もボールらしい黄色い点に自動スナップしてロックオン
-    overlay.addEventListener('pointerdown', (e) => {
-      if (!video.src || video.readyState < 2) return;
-      const rect = overlay.getBoundingClientRect();
-      const nx = (e.clientX - rect.left) / rect.width;
-      const ny = (e.clientY - rect.top) / rect.height;
-
-      wCtx.drawImage(video, 0, 0, WORK_W, WORK_H);
-      const frame = wCtx.getImageData(0, 0, WORK_W, WORK_H).data;
-      const cx = Math.round(nx * WORK_W);
-      const cy = Math.round(ny * WORK_H);
-
-      let bestR = 200, bestG = 220, bestB = 80;
-      let bestX = cx, bestY = cy;
-      let bestScore = -9999;
-
-      // 指のズレを吸収するため少し広め（±10px）から一番ボールらしい点を探す
-      for (let dy = -10; dy <= 10; dy++) {
-        for (let dx = -10; dx <= 10; dx++) {
-          const px = Math.min(WORK_W - 1, Math.max(0, cx + dx));
-          const py = Math.min(WORK_H - 1, Math.max(0, cy + dy));
-          const idx = (py * WORK_W + px) * 4;
-          const r = frame[idx], g = frame[idx + 1], b = frame[idx + 2];
-          // 黄色〜黄緑の明るさを高評価、中心から離れすぎると少し減点
-          const distPenalty = Math.hypot(dx, dy) * 3;
-          const score = (g * 1.3 + r) - b * 1.4 - distPenalty;
-          if (score > bestScore) {
-            bestScore = score;
-            bestR = r; bestG = g; bestB = b;
-            bestX = px; bestY = py;
-          }
-        }
-      }
-
-      const snappedX = bestX / WORK_W;
-      const snappedY = bestY / WORK_H;
-
-      targetColor = { r: bestR, g: bestG, b: bestB };
-      lockedPos = { x: snappedX, y: snappedY };
-      velocity = { vx: 0, vy: 0 };
-      lostFrames = 0;
-      const now = video.currentTime;
-      trailPoints = [{ x: snappedX, y: snappedY, t: now }];
-      shotPoints = [{ x: snappedX, y: snappedY, t: now }];
-
-      colorChip.style.backgroundColor = `rgb(${bestR}, ${bestG}, ${bestB})`;
-      lockText.textContent = 'ロックオン完了！「追跡スタート」を押してね';
-      statusText.textContent = 'ボールを記憶したよ！「🎯 追跡スタート」を押してね';
-
-      drawLockMarker(snappedX, snappedY);
-    });
-
-    function drawLockMarker(nx, ny) {
-      oCtx.clearRect(0, 0, overlay.width, overlay.height);
-      const px = nx * overlay.width;
-      const py = ny * overlay.height;
-      const r = Math.max(10, overlay.width / 45);
-      oCtx.strokeStyle = '#facc15';
-      oCtx.lineWidth = 2;
-      oCtx.beginPath();
-      oCtx.arc(px, py, r, 0, Math.PI * 2);
-      oCtx.stroke();
-    }
-
-    function togglePlay() {
-      if (!video.src) {
-        statusText.textContent = '先に右上の「動画を選ぶ」を押してね';
-        return;
-      }
-      if (isAnalyzing) stopAnalysis();
-      if (video.paused) {
-        video.muted = true;
-        video.playbackRate = 1.0;
-        video.play().then(() => {
-          statusText.textContent = '再生中…ボールが見える所で「再生 / 停止」を押して止めてね';
-        }).catch((err) => {
-          statusText.textContent = '再生できませんでした: ' + (err.message || 'エラー');
+  // Init MediaPipe Pose Landmarker (GPU -> CPU fallback)
+  async function initAI() {
+    statusPill.classList.remove("retryable");
+    statusDot.className = "dot";
+    statusText.textContent = "3D AI 読込中...";
+    try {
+      const vision = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+      );
+      const modelUrl = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+      try {
+        poseLandmarker = await PoseLandmarker.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: modelUrl, delegate: "GPU" },
+          runningMode: "VIDEO",
+          numPoses: 2
         });
-      } else {
-        video.pause();
-        statusText.textContent = '一時停止中：画面のボールをタップでロックオンできるよ';
+      } catch {
+        poseLandmarker = await PoseLandmarker.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: modelUrl, delegate: "CPU" },
+          runningMode: "VIDEO",
+          numPoses: 2
+        });
       }
+      statusDot.className = "dot ok";
+      statusText.textContent = targetMode === "front" ? "3D骨格: 手前ロック中" : "3D骨格: 全体解析";
+    } catch (e) {
+      statusDot.className = "dot err";
+      statusText.textContent = "AIオフライン (タップで再接続)";
+      statusPill.classList.add("retryable");
     }
+  }
+  statusPill.onclick = () => {
+    if (statusPill.classList.contains("retryable")) initAI();
+  };
+  initAI();
 
-    function toggleAutoAnalyze() {
-      if (!video.src) {
-        statusText.textContent = '先に右上の「動画を選ぶ」を押してね';
-        return;
-      }
-      if (!targetColor || !lockedPos) {
-        statusText.textContent = '先に「再生 / 停止」かスライダーでボールを出してタップしてね！';
-        return;
-      }
-      if (isAnalyzing) {
-        stopAnalysis();
-        statusText.textContent = '追跡を一時停止しました';
-      } else {
-        startAnalysis();
-      }
-    }
+  // Video Load
+  videoInput.onchange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    video.src = url;
+    video.playbackRate = 0.25;
+    emptyOverlay.classList.add("hidden");
+    logs = [];
+    wristTrail = [];
+    prevWrist = null;
+    lastDiagAt = -99;
+    loopA = loopB = null;
+    renderLogs();
+    video.onloadedmetadata = () => {
+      seekBar.max = video.duration || 0;
+      durTime.textContent = (video.duration || 0).toFixed(2) + "s";
+      resizeCanvas();
+      video.play().catch(() => {});
+      playBtn.textContent = "⏸";
+    };
+  };
 
-    function startAnalysis() {
-      isAnalyzing = true;
-      prevFrame = null;
-      lastVideoTime = -1;
-      lostFrames = 0;
-      analyzeBtn.textContent = '■ 追跡ストップ';
-      analyzeBtn.style.backgroundColor = '#ef4444';
-      video.muted = true;
-      updatePlaybackRate();
-      statusText.textContent = `${playbackRateSelect.value}倍速でロックオン追跡中...`;
-      if (video.ended) video.currentTime = 0;
-      video.play().then(() => {
-        loopAnalyze();
-      }).catch((err) => {
-        stopAnalysis();
-        statusText.textContent = '再生できませんでした: ' + (err.message || 'エラー');
-      });
-    }
+  function resizeCanvas() {
+    canvas.width = video.videoWidth || 640;
+    canvas.height = video.videoHeight || 400;
+  }
 
-    function stopAnalysis() {
-      isAnalyzing = false;
-      if (rafId) cancelAnimationFrame(rafId);
-      rafId = null;
-      analyzeBtn.textContent = '🎯 追跡スタート';
-      analyzeBtn.style.backgroundColor = '#f97316';
+  // Playback Controls
+  playBtn.onclick = () => {
+    if (!video.src) return;
+    if (video.paused) {
+      video.play();
+      playBtn.textContent = "⏸";
+    } else {
       video.pause();
+      playBtn.textContent = "▶";
     }
+  };
+  document.getElementById("prevFrameBtn").onclick = () => {
+    if (!video.src) return;
+    video.pause();
+    playBtn.textContent = "▶";
+    video.currentTime = Math.max(0, video.currentTime - 1 / 30);
+    processFrame();
+  };
+  document.getElementById("nextFrameBtn").onclick = () => {
+    if (!video.src) return;
+    video.pause();
+    playBtn.textContent = "▶";
+    video.currentTime = Math.min(video.duration || 0, video.currentTime + 1 / 30);
+    processFrame();
+  };
+  seekBar.oninput = () => {
+    video.currentTime = parseFloat(seekBar.value);
+    curTime.textContent = video.currentTime.toFixed(2) + "s";
+    processFrame();
+  };
 
-    function loopAnalyze() {
-      if (!isAnalyzing || video.paused || video.ended) return;
+  document.querySelectorAll(".speed-btn").forEach(btn => {
+    btn.onclick = () => {
+      if (btn.dataset.pro === "1" && !requirePro()) return;
+      document.querySelectorAll(".speed-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      video.playbackRate = parseFloat(btn.dataset.speed);
+    };
+  });
 
-      const now = video.currentTime;
+  // Tabs & Segments
+  document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("panel-" + btn.dataset.tab).classList.add("active");
+    };
+  });
 
-      // 【重要修正】動画のコマが実際に進んだときだけフレーム比較を行う（0.5倍速の重複比較バグを防止）
-      if (Math.abs(now - lastVideoTime) >= 0.005) {
-        wCtx.drawImage(video, 0, 0, WORK_W, WORK_H);
-        const curr = wCtx.getImageData(0, 0, WORK_W, WORK_H);
-
-        if (prevFrame && targetColor && lockedPos) {
-          const ball = trackLockedBall(prevFrame.data, curr.data);
-          if (ball) {
-            const prev = shotPoints[shotPoints.length - 1];
-            if (prev) {
-              velocity.vx = (ball.x - prev.x) * 0.65 + velocity.vx * 0.35;
-              velocity.vy = (ball.y - prev.y) * 0.65 + velocity.vy * 0.35;
-            }
-            lockedPos = { x: ball.x, y: ball.y };
-            lostFrames = 0;
-
-            if (!prev || Math.hypot(ball.x - prev.x, ball.y - prev.y) > 0.006) {
-              const pt = { x: ball.x, y: ball.y, t: now };
-              trailPoints.push(pt);
-              shotPoints.push(pt);
-
-              if (shotPoints.length >= 4 && now - lastReportTime > 0.2) {
-                updateLiveMetrics();
-                lastReportTime = now;
-              }
-            }
-          } else {
-            lostFrames++;
-            if (lostFrames <= 6) {
-              lockedPos.x = Math.min(0.98, Math.max(0.02, lockedPos.x + velocity.vx * 0.5));
-              lockedPos.y = Math.min(0.98, Math.max(0.02, lockedPos.y + velocity.vy * 0.5));
-            }
-            if (lostFrames === 15 && shotPoints.length >= 4) {
-              finalizeShot();
-              shotPoints = [];
-            }
-          }
-        }
-
-        prevFrame = curr;
-        lastVideoTime = now;
-      }
-
-      // 毎フレーム描画＆0.7秒経過した古い軌道を自動消去
-      drawTrajectory(now);
-
-      rafId = requestAnimationFrame(loopAnalyze);
-    }
-
-    function trackLockedBall(prev, curr) {
-      const tol = parseInt(colorTolInput.value, 10);
-      const predX = Math.min(0.98, Math.max(0.02, lockedPos.x + velocity.vx));
-      const predY = Math.min(0.98, Math.max(0.02, lockedPos.y + velocity.vy));
-
-      // 探索範囲（見失ったら少し広げて再捕捉しやすくする）
-      const radiusNorm = Math.min(0.28, 0.11 + lostFrames * 0.02);
-      const minX = Math.max(4, Math.floor((predX - radiusNorm) * WORK_W));
-      const maxX = Math.min(WORK_W - 5, Math.ceil((predX + radiusNorm) * WORK_W));
-      const minY = Math.max(4, Math.floor((predY - radiusNorm) * WORK_H));
-      const maxY = Math.min(WORK_H - 5, Math.ceil((predY + radiusNorm) * WORK_H));
-
-      let sumX = 0, sumY = 0, weightSum = 0, count = 0;
-
-      for (let y = minY; y <= maxY; y += 2) {
-        for (let x = minX; x <= maxX; x += 2) {
-          const i = (y * WORK_W + x) * 4;
-          const r = curr[i], g = curr[i + 1], b = curr[i + 2];
-
-          // 止まっている背景を除外
-          const motion = Math.abs(r - prev[i]) + Math.abs(g - prev[i + 1]) + Math.abs(b - prev[i + 2]);
-          if (motion < 20) continue;
-
-          // ロックオンした色との距離
-          const colorDist = Math.abs(r - targetColor.r) + Math.abs(g - targetColor.g) + Math.abs(b - targetColor.b);
-          if (colorDist > tol * 2.4) continue;
-
-          const weight = (tol * 2.6 - colorDist) + motion * 0.6;
-          sumX += x * weight;
-          sumY += y * weight;
-          weightSum += weight;
-          count++;
-        }
-      }
-
-      if (count < 1 || count > 120 || weightSum <= 0) return null;
-
-      return {
-        x: (sumX / weightSum) / WORK_W,
-        y: (sumY / weightSum) / WORK_H
+  function bindSeg(id, cb) {
+    const el = document.getElementById(id);
+    el.querySelectorAll("button").forEach(btn => {
+      btn.onclick = () => {
+        el.querySelectorAll("button").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        cb(btn);
       };
+    });
+  }
+  bindSeg("shotSeg", b => shotMode = b.dataset.val);
+  bindSeg("targetSeg", b => {
+    targetMode = b.dataset.val;
+    if (poseLandmarker) {
+      statusText.textContent = targetMode === "front" ? "3D骨格: 手前ロック中" : "3D骨格: 全体解析";
     }
+  });
+  bindSeg("handSeg", b => handMode = b.dataset.val);
+  bindSeg("skelSeg", b => showSkel = b.dataset.val === "on");
+  bindSeg("distSeg", b => {
+    speedDist = parseFloat(b.dataset.dist);
+    calcSpeed();
+  });
 
-    function drawTrajectory(now) {
-      oCtx.clearRect(0, 0, overlay.width, overlay.height);
+  document.getElementById("trailToggle").onclick = (e) => {
+    showTrail = !showTrail;
+    e.target.classList.toggle("active", showTrail);
+    e.target.textContent = showTrail ? "手首軌道 ON" : "手首軌道 OFF";
+  };
+  document.getElementById("axisToggle").onclick = (e) => {
+    showAxis = !showAxis;
+    e.target.classList.toggle("active", showAxis);
+    e.target.textContent = showAxis ? "体軸・重心 ON" : "体軸・重心 OFF";
+  };
 
-      // 0.7秒より古い点を自動削除（これで前の軌道がサッと消える）
-      trailPoints = trailPoints.filter(p => (now - p.t) >= 0 && (now - p.t) <= 0.7);
-      if (trailPoints.length < 2) return;
+  // A-B Loop
+  document.getElementById("setABtn").onclick = () => {
+    if (!requirePro()) return;
+    loopA = video.currentTime;
+    document.getElementById("setABtn").textContent = `A:${loopA.toFixed(1)}s`;
+  };
+  document.getElementById("setBBtn").onclick = () => {
+    if (!requirePro()) return;
+    loopB = video.currentTime;
+    document.getElementById("setBBtn").textContent = `B:${loopB.toFixed(1)}s`;
+  };
+  document.getElementById("clearABBtn").onclick = () => {
+    loopA = loopB = null;
+    document.getElementById("setABtn").textContent = "A点";
+    document.getElementById("setBBtn").textContent = "B点";
+  };
 
-      const lineW = Math.max(1.2, overlay.width / 420);
+  // Logs
+  document.querySelectorAll(".filter-btn").forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      logFilter = btn.dataset.filter;
+      renderLogs();
+    };
+  });
+  document.getElementById("clearLogBtn").onclick = () => {
+    logs = [];
+    renderLogs();
+  };
 
-      for (let i = 1; i < trailPoints.length; i++) {
-        const p0 = trailPoints[i - 1];
-        const p1 = trailPoints[i];
-        // 離れすぎた点どうしは線で繋がらないようにする
-        if (Math.hypot(p1.x - p0.x, p1.y - p0.y) > 0.25) continue;
+  function addLog(type, shot, time, msg) {
+    logs.unshift({ type, shot, time, msg });
+    if (logs.length > 40) logs.pop();
+    renderLogs();
+  }
 
-        const age = now - p1.t;
-        const alpha = Math.max(0.15, 1 - (age / 0.7));
-        const isFar = (p0.y + p1.y) / 2 < 0.5;
+  function renderLogs() {
+    const filtered = logs.filter(l => logFilter === "all" || l.type === logFilter);
+    logCount.textContent = `${filtered.length}件`;
+    if (!filtered.length) {
+      logList.innerHTML = `<div class="log-empty">動画を再生すると3D骨格から打点前後・捻転差・重心を解析し<br>「◎ 良かった点」「▲ 改善点」を記録します（タップで移動）</div>`;
+      return;
+    }
+    logList.innerHTML = filtered.map(l => `
+      <div class="log-item ${l.type}" data-t="${l.time}">
+        <div class="log-meta">
+          <span>${l.type === "good" ? "◎ 良かった点" : "▲ 改善点"} / ${l.shot}</span>
+          <span>${l.time.toFixed(2)}s</span>
+        </div>
+        <div>${l.msg}</div>
+      </div>
+    `).join("");
+    logList.querySelectorAll(".log-item").forEach(el => {
+      el.onclick = () => {
+        video.pause();
+        playBtn.textContent = "▶";
+        video.currentTime = parseFloat(el.dataset.t);
+        processFrame();
+      };
+    });
+  }
 
-        oCtx.strokeStyle = isFar
-          ? `rgba(249, 115, 22, ${alpha})`
-          : `rgba(34, 197, 94, ${alpha})`;
-        oCtx.lineWidth = lineW;
-        oCtx.lineCap = 'round';
+  // 2-Tap Speed
+  document.getElementById("tapHitBtn").onclick = () => {
+    hitTime = video.currentTime;
+    document.getElementById("hitTimeTxt").textContent = hitTime.toFixed(2) + "s";
+    calcSpeed();
+  };
+  document.getElementById("tapLandBtn").onclick = () => {
+    landTime = video.currentTime;
+    document.getElementById("landTimeTxt").textContent = landTime.toFixed(2) + "s";
+    calcSpeed();
+  };
+  function calcSpeed() {
+    if (hitTime == null || landTime == null) return;
+    const dt = Math.abs(landTime - hitTime);
+    if (dt < 0.05) return;
+    const kmh = Math.round((speedDist / dt) * 3.6);
+    lastSpeedKmh = kmh;
+    document.getElementById("speedResult").textContent = `${kmh} km/h`;
+  }
 
-        oCtx.beginPath();
-        oCtx.moveTo(p0.x * overlay.width, p0.y * overlay.height);
-        oCtx.lineTo(p1.x * overlay.width, p1.y * overlay.height);
-        oCtx.stroke();
+  // Best Jump & PNG Export
+  document.getElementById("jumpBestBtn").onclick = () => {
+    if (!requirePro()) return;
+    if (bestMoment.time == null) return alert("まだスイングが検出されていません");
+    video.pause();
+    playBtn.textContent = "▶";
+    video.currentTime = bestMoment.time;
+    processFrame();
+  };
+  document.getElementById("exportPngBtn").onclick = () => {
+    if (!requirePro()) return;
+    if (!video.videoWidth) return;
+    const out = document.createElement("canvas");
+    out.width = canvas.width;
+    out.height = canvas.height;
+    const octx = out.getContext("2d");
+    octx.drawImage(video, 0, 0, out.width, out.height);
+    octx.drawImage(canvas, 0, 0);
+    octx.fillStyle = "rgba(10,15,28,0.75)";
+    octx.fillRect(14, out.height - 46, 260, 32);
+    octx.fillStyle = "#a3e635";
+    octx.font = "bold 15px sans-serif";
+    octx.fillText(`COURT PRO 3D | ${mDepth.textContent} / ${mTwist.textContent}`, 24, out.height - 25);
+    const a = document.createElement("a");
+    a.href = out.toDataURL("image/png");
+    a.download = `court-pro-3d-${Date.now()}.png`;
+    a.click();
+  };
 
-        if (i === trailPoints.length - 1) {
-          oCtx.fillStyle = `rgba(250, 204, 21, ${alpha})`;
-          oCtx.beginPath();
-          oCtx.arc(p1.x * overlay.width, p1.y * overlay.height, Math.max(2, overlay.width / 320), 0, Math.PI * 2);
-          oCtx.fill();
+  // History
+  function getHistory() {
+    try { return JSON.parse(localStorage.getItem("cp3d_hist") || "[]"); } catch { return []; }
+  }
+  function renderHistory() {
+    const list = getHistory();
+    const el = document.getElementById("histList");
+    if (!list.length) {
+      el.innerHTML = `<div class="log-empty">保存された履歴はまだありません</div>`;
+      return;
+    }
+    el.innerHTML = list.map(h => `
+      <div class="hist-item">
+        <div>
+          <div style="font-weight:800;">${h.shot} / ${h.score}点 ${h.speed ? `(${h.speed}km/h)` : ""}</div>
+          <div style="font-size:10px;color:var(--muted);">${h.date}</div>
+        </div>
+        <div style="font-size:11px;color:var(--cyan);">${h.depth}</div>
+      </div>
+    `).join("");
+  }
+  renderHistory();
+
+  document.getElementById("saveHistBtn").onclick = () => {
+    const list = getHistory();
+    if (!isPro && list.length >= 3) {
+      requirePro();
+      return;
+    }
+    list.unshift({
+      date: new Date().toLocaleString("ja-JP"),
+      shot: bestMoment.shot || "フォーム解析",
+      score: bestMoment.score || "--",
+      speed: lastSpeedKmh,
+      depth: mDepth.textContent
+    });
+    localStorage.setItem("cp3d_hist", JSON.stringify(list));
+    renderHistory();
+    alert("履歴に保存しました");
+  };
+  document.getElementById("clearHistBtn").onclick = () => {
+    localStorage.removeItem("cp3d_hist");
+    renderHistory();
+  };
+
+  // 3D Pose Connections
+  const BODY_LINKS = [[11,12],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
+  const FOOT_LINKS = [[27,29],[29,31],[27,31],[28,30],[30,32],[28,32]];
+
+  function pickTargetPose(poses) {
+    if (!poses || !poses.length) return null;
+    if (targetMode === "all" || poses.length === 1) return poses[0];
+    // Pick largest / foreground player by torso area
+    let best = poses[0], bestScore = -1;
+    for (const p of poses) {
+      const sh = Math.hypot(p[11].x - p[12].x, p[11].y - p[12].y);
+      const torso = Math.hypot(p[11].x - p[23].x, p[11].y - p[23].y);
+      const score = sh * torso + (p[23].y + p[24].y) * 0.1;
+      if (score > bestScore) { bestScore = score; best = p; }
+    }
+    return best;
+  }
+
+  function processFrame() {
+    if (!video.videoWidth || !poseLandmarker) return;
+    if (canvas.width !== video.videoWidth) resizeCanvas();
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    monotonicTs += 33;
+    let res;
+    try {
+      res = poseLandmarker.detectForVideo(video, monotonicTs);
+    } catch { return; }
+
+    const lm = pickTargetPose(res.landmarks);
+    const world = res.worldLandmarks?.[0];
+    if (!lm) return;
+
+    const isRight = handMode === "right";
+    const shIdx = isRight ? 12 : 11;
+    const elIdx = isRight ? 14 : 13;
+    const wrIdx = isRight ? 16 : 15;
+    const inIdx = isRight ? 20 : 19;
+
+    // 3D Metrics
+    const hipCx = (lm[23].x + lm[24].x) / 2;
+    const hipCy = (lm[23].y + lm[24].y) / 2;
+    const depthCm = world
+      ? Math.round(((world[23].z + world[24].z) / 2 - world[wrIdx].z) * 100)
+      : Math.round((hipCx - lm[wrIdx].x) * 60);
+
+    const shAng = world
+      ? Math.atan2(world[12].z - world[11].z, world[12].x - world[11].x)
+      : Math.atan2(lm[12].y - lm[11].y, lm[12].x - lm[11].x);
+    const hipAng = world
+      ? Math.atan2(world[24].z - world[23].z, world[24].x - world[23].x)
+      : Math.atan2(lm[24].y - lm[23].y, lm[24].x - lm[23].x);
+    const twistDeg = Math.min(90, Math.round(Math.abs(((shAng - hipAng) * 180) / Math.PI) % 90));
+
+    const heelY = (lm[29].y + lm[30].y) / 2;
+    const toeY = (lm[31].y + lm[32].y) / 2;
+    const balance = toeY >= heelY - 0.01 ? "つま先◎" : "かかと▲";
+
+    mDepth.textContent = depthCm >= 0 ? `前+${depthCm}cm` : `遅${depthCm}cm`;
+    mTwist.textContent = `${twistDeg}°`;
+    mBalance.textContent = balance;
+
+    // Wrist speed & Shot detection
+    const wx = lm[wrIdx].x, wy = lm[wrIdx].y;
+    wristTrail.push({ x: wx * canvas.width, y: wy * canvas.height });
+    if (wristTrail.length > 18) wristTrail.shift();
+
+    if (prevWrist && !video.paused) {
+      const spd = Math.hypot(wx - prevWrist.x, wy - prevWrist.y);
+      if (spd > 0.065 && video.currentTime - lastDiagAt > 1.2) {
+        lastDiagAt = video.currentTime;
+        let shot = shotMode;
+        if (shot === "auto") {
+          if (wy < lm[shIdx].y - 0.08) shot = "サーブ";
+          else if ((isRight && wx >= hipCx) || (!isRight && wx <= hipCx)) shot = "フォア";
+          else shot = "バック";
+        } else {
+          shot = shot === "serve" ? "サーブ" : shot === "forehand" ? "フォア" : "バック";
+        }
+
+        let score = 76;
+        if (depthCm >= 6) {
+          score += 10;
+          addLog("good", shot, video.currentTime, `打点が体より前（+${depthCm}cm）で捉えられており、力が伝わりやすい形です。`);
+        } else {
+          score -= 8;
+          addLog("warn", shot, video.currentTime, `打点がやや後ろ（${depthCm}cm）です。もう少し前でインパクトすると球威が上がります。`);
+        }
+        if (twistDeg >= 20) {
+          score += 8;
+          addLog("good", shot, video.currentTime, `肩と腰の捻転差（${twistDeg}°）がしっかり作れています。`);
+        } else {
+          score -= 6;
+          addLog("warn", shot, video.currentTime, `捻転差が小さめ（${twistDeg}°）です。テイクバックで上体をもう少しひねりましょう。`);
+        }
+        if (balance === "かかと▲") {
+          score -= 6;
+          addLog("warn", shot, video.currentTime, `インパクトでかかと重心寄りです。母指球に体重を乗せると安定します。`);
+        } else {
+          score += 4;
+        }
+        score = Math.max(45, Math.min(99, score));
+        document.getElementById("scoreVal").textContent = score;
+        document.getElementById("scoreShotLabel").textContent = `${shot} (${video.currentTime.toFixed(2)}s)`;
+        document.getElementById("scoreDetail").textContent =
+          `3D打点: ${mDepth.textContent} / 捻転差: ${twistDeg}° / 足元重心: ${balance}`;
+        if (score >= bestMoment.score) {
+          bestMoment = { time: video.currentTime, score, shot, detail: mDepth.textContent };
         }
       }
     }
+    prevWrist = { x: wx, y: wy };
 
-    function estimateMetrics(points) {
-      if (points.length < 4) return null;
-      const courtMeters = parseFloat(courtScaleSelect.value);
-      const speeds = [];
+    // Draw Skeleton
+    if (showSkel) {
+      const drawLink = (a, b, color, w = 3) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = w;
+        ctx.beginPath();
+        ctx.moveTo(lm[a].x * canvas.width, lm[a].y * canvas.height);
+        ctx.lineTo(lm[b].x * canvas.width, lm[b].y * canvas.height);
+        ctx.stroke();
+      };
+      BODY_LINKS.forEach(([a, b]) => drawLink(a, b, "#38bdf8", 3));
+      FOOT_LINKS.forEach(([a, b]) => drawLink(a, b, balance === "かかと▲" ? "#f59e0b" : "#38bdf8", 2.5));
+      // Dominant arm in neon lime
+      drawLink(shIdx, elIdx, "#a3e635", 4);
+      drawLink(elIdx, wrIdx, "#a3e635", 4);
+      drawLink(wrIdx, inIdx, "#a3e635", 3);
+      // Non-dominant arm
+      const nSh = isRight ? 11 : 12, nEl = isRight ? 13 : 14, nWr = isRight ? 15 : 16;
+      drawLink(nSh, nEl, "#94a3b8", 2.5);
+      drawLink(nEl, nWr, "#94a3b8", 2.5);
+    }
 
-      for (let i = 1; i < points.length; i++) {
-        const dt = points[i].t - points[i - 1].t;
-        if (dt < 0.015 || dt > 0.35) continue;
-        const normDist = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-        if (normDist < 0.008 || normDist > 0.25) continue;
+    // Draw Wrist Trail
+    if (showTrail && wristTrail.length > 2) {
+      ctx.strokeStyle = "rgba(163, 230, 53, 0.85)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      wristTrail.forEach((pt, i) => i ? ctx.lineTo(pt.x, pt.y) : ctx.moveTo(pt.x, pt.y));
+      ctx.stroke();
+    }
 
-        const estMeters = normDist * courtMeters * 1.15;
-        const kmh = (estMeters / dt) * 3.6;
-        if (kmh >= 30 && kmh <= 230) speeds.push(kmh);
+    // Draw Body Axis & Center of Gravity
+    if (showAxis) {
+      const ax = hipCx * canvas.width;
+      const ay = hipCy * canvas.height;
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(ax, ay - 90);
+      ctx.lineTo(ax, ay + 90);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "#f59e0b";
+      ctx.beginPath();
+      ctx.arc(ax, ay, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Main Loop
+  function tick() {
+    if (video.src && !video.paused && !video.ended) {
+      if (loopA != null && loopB != null && loopB > loopA && video.currentTime >= loopB) {
+        video.currentTime = loopA;
       }
-
-      if (speeds.length < 2) return null;
-
-      speeds.sort((a, b) => a - b);
-      const mid = Math.floor(speeds.length / 2);
-      const medianKmh = speeds.length % 2 !== 0 ? speeds[mid] : (speeds[mid - 1] + speeds[mid]) / 2;
-
-      const step5Kmh = Math.round(medianKmh / 5) * 5;
-      const clampedKmh = Math.min(220, Math.max(40, step5Kmh));
-
-      const first = points[0];
-      const last = points[points.length - 1];
-      const totalDt = last.t - first.t;
-      const dy = last.y - first.y;
-
-      let maxVerticalDev = 0;
-      if (totalDt > 0.05) {
-        for (let i = 1; i < points.length - 1; i++) {
-          const ratio = (points[i].t - first.t) / totalDt;
-          const expectedY = first.y + dy * ratio;
-          const devY = points[i].y - expectedY;
-          if (Math.abs(devY) > Math.abs(maxVerticalDev)) maxVerticalDev = devY;
-        }
-      }
-
-      const shotType = (maxVerticalDev < -0.012) ? 'スピン' : 'スライス';
-      return { speed: clampedKmh, type: shotType, dt: totalDt.toFixed(2) };
+      seekBar.value = video.currentTime;
+      curTime.textContent = video.currentTime.toFixed(2) + "s";
+      processFrame();
     }
-
-    function updateLiveMetrics() {
-      const m = estimateMetrics(shotPoints);
-      if (!m) return;
-      overlaySpeed.textContent = m.speed;
-      overlayType.textContent = m.type;
-      resultOverlay.style.display = 'block';
-    }
-
-    function finalizeShot() {
-      const m = estimateMetrics(shotPoints);
-      if (!m) return;
-      overlaySpeed.textContent = m.speed;
-      overlayType.textContent = m.type;
-      resultOverlay.style.display = 'block';
-
-      history.unshift({
-        speed: m.speed,
-        type: m.type,
-        dt: m.dt,
-        time: video.currentTime.toFixed(1)
-      });
-      renderHistory();
-    }
-
-    function renderHistory() {
-      if (history.length === 0) {
-        historyList.innerHTML = '<li class="empty-msg">追跡するとここに記録されるよ</li>';
-        return;
-      }
-      historyList.innerHTML = history.map((item, idx) => `
-        <li class="history-item">
-          <span>#${history.length - idx} (${item.time}秒) <span class="badge">${item.type}</span></span>
-          <strong>${item.speed} km/h</strong>
-        </li>
-      `).join('');
-    }
-
-    function clearResults() {
-      history = [];
-      resetLock();
-      resultOverlay.style.display = 'none';
-      renderHistory();
-    }
-  </script>
+    rafId = requestAnimationFrame(tick);
+  }
+  tick();
+</script>
 </body>
 </html>
