@@ -221,8 +221,8 @@
     background: var(--card-2);
     color: var(--text);
     border-radius: 10px;
-    padding: 6px 8px;
-    font-size: 11px;
+    padding: 5px 7px;
+    font-size: 10.5px;
     font-weight: 700;
     cursor: pointer;
     white-space: nowrap;
@@ -236,15 +236,15 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
+    gap: 4px;
     margin-bottom: 8px;
   }
   .log-title {
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 800;
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     white-space: nowrap;
   }
   .badge {
@@ -253,6 +253,7 @@
     border-radius: 999px;
     background: rgba(56, 189, 248, 0.16);
     color: var(--cyan);
+    white-space: nowrap;
   }
   .log-list {
     max-height: 150px;
@@ -320,7 +321,7 @@
     border-bottom: 1px solid rgba(148, 163, 184, 0.1);
   }
   .row:last-child { border-bottom: none; }
-  .row-label { font-size: 12px; color: var(--muted); font-weight: 700; }
+  .row-label { font-size: 12px; color: var(--muted); font-weight: 700; white-space: nowrap; }
   .seg {
     display: inline-flex;
     gap: 4px;
@@ -520,15 +521,6 @@
   <!-- Tab: AI骨格 -->
   <div id="panel-pose" class="card panel active">
     <div class="row">
-      <div class="row-label">ショット種別</div>
-      <div class="seg" id="shotSeg">
-        <button class="pill active" data-val="auto">AI自動</button>
-        <button class="pill" data-val="serve">サーブ</button>
-        <button class="pill" data-val="forehand">フォア</button>
-        <button class="pill" data-val="backhand">バック</button>
-      </div>
-    </div>
-    <div class="row">
       <div class="row-label">判定対象</div>
       <div class="seg" id="targetSeg">
         <button class="pill active" data-val="front">手前のみ</button>
@@ -664,7 +656,6 @@
   // State
   let poseLandmarker = null;
   let isPro = localStorage.getItem("cp3d_pro") === "1";
-  let shotMode = "auto";
   let targetMode = "front";
   let handMode = "right";
   let showSkel = true;
@@ -851,7 +842,6 @@
       };
     });
   }
-  bindSeg("shotSeg", b => shotMode = b.dataset.val);
   bindSeg("targetSeg", b => {
     targetMode = b.dataset.val;
     if (poseLandmarker) {
@@ -1112,7 +1102,7 @@
     const toeY = (lm[31].y + lm[32].y) / 2;
     const balance = toeY >= heelY - 0.01 ? "つま先◎" : "かかと▲";
 
-    // Wrist speed & Shot detection
+    // Wrist speed & AI Auto Shot detection
     const wx = lm[wrIdx].x, wy = lm[wrIdx].y;
     wristTrail.push({ x: wx * canvas.width, y: wy * canvas.height });
     if (wristTrail.length > 18) wristTrail.shift();
@@ -1121,14 +1111,10 @@
       const spd = Math.hypot(wx - prevWrist.x, wy - prevWrist.y);
       if (spd > 0.065 && video.currentTime - lastDiagAt > 1.2) {
         lastDiagAt = video.currentTime;
-        let shot = shotMode;
-        if (shot === "auto") {
-          if (wy < lm[shIdx].y - 0.08) shot = "サーブ";
-          else if ((isRight && wx >= hipCx) || (!isRight && wx <= hipCx)) shot = "フォア";
-          else shot = "バック";
-        } else {
-          shot = shot === "serve" ? "サーブ" : shot === "forehand" ? "フォア" : "バック";
-        }
+        let shot;
+        if (wy < lm[shIdx].y - 0.08) shot = "サーブ";
+        else if ((isRight && wx >= hipCx) || (!isRight && wx <= hipCx)) shot = "フォア";
+        else shot = "バック";
 
         let score = 76;
         if (depthCm >= 6) {
@@ -1163,7 +1149,7 @@
     }
     prevWrist = { x: wx, y: wy };
 
-    // Resolution-aware thickness (高画質動画でもくっきり太く表示)
+    // Resolution-aware thickness
     const scale = Math.max(1, canvas.width / 460);
 
     // Draw Skeleton
@@ -1180,16 +1166,13 @@
       };
       BODY_LINKS.forEach(([a, b]) => drawLink(a, b, "#38bdf8", 4.5));
       FOOT_LINKS.forEach(([a, b]) => drawLink(a, b, balance === "かかと▲" ? "#f59e0b" : "#38bdf8", 3.5));
-      // Dominant arm in neon lime
       drawLink(shIdx, elIdx, "#a3e635", 5.5);
       drawLink(elIdx, wrIdx, "#a3e635", 5.5);
       drawLink(wrIdx, inIdx, "#a3e635", 4.0);
-      // Non-dominant arm
       const nSh = isRight ? 11 : 12, nEl = isRight ? 13 : 14, nWr = isRight ? 15 : 16;
       drawLink(nSh, nEl, "#cbd5e1", 3.5);
       drawLink(nEl, nWr, "#cbd5e1", 3.5);
 
-      // Joint Dots
       MAIN_JOINTS.forEach(idx => {
         const isDom = idx === shIdx || idx === elIdx || idx === wrIdx;
         ctx.beginPath();
